@@ -1,0 +1,150 @@
+import type { AnalysisReport } from "./types";
+
+const MONTHS: Record<string, number> = {
+  january: 0,
+  february: 1,
+  march: 2,
+  april: 3,
+  may: 4,
+  june: 5,
+  july: 6,
+  august: 7,
+  september: 8,
+  october: 9,
+  november: 10,
+  december: 11,
+};
+
+export type ClosingFacts = {
+  label: string;
+  value: string;
+  timezone: string;
+  daysLeft: number | null;
+  closed: boolean;
+};
+
+export function closingFacts(report: AnalysisReport): ClosingFacts {
+  const closing = report.dates.find((item) => item.id === "closing");
+  const raw = closing?.value ?? "Closing date not extracted";
+  const value = shortDateLabel(raw);
+  const parsed = parseLooseDate(raw);
+  const today = startOfDay(new Date());
+  const daysLeft = parsed ? Math.round((startOfDay(parsed).getTime() - today.getTime()) / 86_400_000) : null;
+  return {
+    label: closing?.label ?? "Tender closing",
+    value,
+    timezone: closing?.timezone ?? "AWST",
+    daysLeft,
+    closed: daysLeft !== null && daysLeft < 0,
+  };
+}
+
+export function shortDateLabel(value: string): string {
+  const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "");
+  const zone = /\bAWST\b/i.test(value) ? "AWST" : /\bAEST\b/i.test(value) ? "AEST" : null;
+  const named = value.match(
+    /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
+  )?.[0]?.replace(/\s+/g, " ").trim();
+  if (named) return [time, zone, named].filter(Boolean).join(" · ");
+  const slash = value.match(/\b\d{1,2}[\/.]\d{1,2}[\/.]20\d{2}\b/)?.[0];
+  if (slash) return [time, zone, slash].filter(Boolean).join(" · ");
+  const clean = value.replace(/\s+/g, " ").trim();
+  if (clean.length <= 88) return clean;
+  return `${clean.slice(0, 88).replace(/\s+\S*$/, "")}…`;
+}
+
+export function briefingStatus(report: AnalysisReport): string {
+  const briefing = report.dates.find((item) => item.id === "briefing");
+  if (!briefing) return report.preview ? "Unlock full dates" : "Not extracted";
+  if (/does not intend|no tender briefing|not conducting/i.test(briefing.value)) return "No briefing";
+  if (briefing.mandatory) return "Mandatory";
+  return "Listed";
+}
+
+export function contractForm(report: AnalysisReport): string {
+  const flag = report.redFlags.find((item) => /AS\s?2124|AS\s?4000/i.test(item.title));
+  if (flag) {
+    if (/2124/.test(flag.title)) return "AS 2124";
+    if (/4000/.test(flag.title)) return "AS 4000";
+  }
+  const haystack = `${report.summary} ${report.redFlags.map((item) => item.detail).join(" ")}`;
+  if (/AS\s?2124/i.test(haystack)) return "AS 2124";
+  if (/AS\s?4000/i.test(haystack)) return "AS 4000";
+  return report.preview ? "Unlock full brief" : "Not extracted";
+}
+
+export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number } {
+  return report.compliance.reduce(
+    (tally, item) => {
+      tally[item.status] += 1;
+      return tally;
+    },
+    { pass: 0, check: 0, missing: 0 },
+  );
+}
+
+export function highRedFlagCount(report: AnalysisReport): number {
+  return report.highRedFlagCount ?? report.redFlags.filter((item) => item.severity === "high").length;
+}
+
+export function needsCapabilityStatement(report: AnalysisReport): boolean {
+  const haystack = [
+    ...report.compliance.map((item) => `${item.requirement} ${item.detail} ${item.category}`),
+    ...report.schedules.map((item) => item.name),
+    ...report.reasons,
+    report.summary,
+  ].join(" ");
+  return /capabilit|experience|referee|similar project|company profile/i.test(haystack);
+}
+
+export function bidMeetingSummary(report: AnalysisReport): string {
+  const close = closingFacts(report);
+  const tally = complianceTally(report);
+  const lines = [
+    "BidCheck AU — Bid meeting summary",
+    `${report.principal} · ${report.tenderTitle}`,
+    report.reference ? `Reference: ${report.reference}` : null,
+    `Verdict: ${report.verdict} · ${report.score}/100`,
+    `Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}${
+      close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
+    }`,
+    `High red flags: ${highRedFlagCount(report)} · Total red flags: ${report.redFlagCount}`,
+    report.preview
+      ? "Full compliance, schedules and AI notes are locked on this preview."
+      : `Compliance: ${tally.pass} pass · ${tally.check} check · ${tally.missing} missing`,
+    "",
+    "Key reasons:",
+    ...report.reasons.slice(0, 5).map((reason) => `• ${reason}`),
+  ];
+  if (report.briefing) {
+    lines.push("", "Estimator briefing:", report.briefing.summary);
+    if (report.briefing.clarificationQuestions.length) {
+      lines.push("", "Clarification questions:");
+      report.briefing.clarificationQuestions.forEach((question, index) => {
+        lines.push(`${index + 1}. ${question}`);
+      });
+    }
+    if (report.briefing.takeaways.length) {
+      lines.push("", "Bid strategy:");
+      report.briefing.takeaways.forEach((item) => lines.push(`• ${item}`));
+    }
+  }
+  lines.push("", "Verify every date, insurance threshold and returnable against the original RFT before lodging.");
+  return lines.filter((line) => line !== null).join("\n");
+}
+
+function parseLooseDate(value: string): Date | null {
+  const iso = value.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const named = value.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b/i,
+  );
+  if (named) return new Date(Number(named[3]), MONTHS[named[2].toLowerCase()], Number(named[1]));
+  const slash = value.match(/\b(\d{1,2})[\/.](\d{1,2})[\/.](20\d{2})\b/);
+  if (slash) return new Date(Number(slash[3]), Number(slash[2]) - 1, Number(slash[1]));
+  return null;
+}
+
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}

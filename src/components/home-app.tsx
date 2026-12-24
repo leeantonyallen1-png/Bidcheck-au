@@ -1,0 +1,531 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  Clock3,
+  FileUp,
+  Lock,
+  ShieldCheck,
+  UploadCloud,
+} from "lucide-react";
+import {
+  loadProfile,
+  loadRecentReports,
+  persistReport,
+  saveProfile,
+  type RecentReport,
+} from "@/lib/profile-storage";
+import { DEFAULT_PROFILE, type CompanyProfile, type InsuranceLevel, type TradeType } from "@/lib/types";
+
+const TRADES: { id: TradeType; label: string }[] = [
+  { id: "civil", label: "Civil" },
+  { id: "electrical", label: "Electrical" },
+  { id: "earthmoving", label: "Earthmoving" },
+  { id: "plumbing", label: "Plumbing" },
+  { id: "building", label: "Building" },
+  { id: "engineering", label: "Engineering" },
+];
+
+const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "10m", label: "$10M" },
+  { id: "20m", label: "$20M" },
+];
+
+const LOADING_STEPS = [
+  "Extracting PDF pages",
+  "Checking WA compliance & AWST dates",
+  "Reviewing commercial red flags & AI notes",
+];
+
+type BillingStatus = {
+  billing: "demo" | "live";
+  entitled: boolean;
+  plan: "single" | "monthly" | null;
+};
+
+export function HomeApp() {
+  const router = useRouter();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [profile, setProfile] = useState<CompanyProfile>(DEFAULT_PROFILE);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [drag, setDrag] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentReport[]>([]);
+  const [status, setStatus] = useState<BillingStatus | null>(null);
+  const [restoreEmail, setRestoreEmail] = useState("");
+  const [restoreConfirmation, setRestoreConfirmation] = useState("");
+
+  useEffect(() => {
+    setProfile(loadProfile());
+    setRecent(loadRecentReports());
+    fetch("/api/status")
+      .then((response) => response.json())
+      .then((data: BillingStatus) => setStatus(data))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    setStep(0);
+    const first = window.setTimeout(() => setStep(1), 3500);
+    const second = window.setTimeout(() => setStep(2), 9000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(second);
+    };
+  }, [busy]);
+
+  const fileLabel = useMemo(() => {
+    if (!file) return "Drop an RFT PDF here, or choose a file";
+    return `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+  }, [file]);
+
+  function update<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
+    setProfile((current) => {
+      const next = { ...current, [key]: value };
+      saveProfile(next);
+      return next;
+    });
+  }
+
+  function takeFile(next: File | undefined) {
+    setError(null);
+    if (!next) return;
+    if (next.type !== "application/pdf" && !next.name.toLowerCase().endsWith(".pdf")) {
+      setError("Upload a PDF of the Request for Tender.");
+      return;
+    }
+    if (next.size > 25 * 1024 * 1024) {
+      setError("PDFs must be 25 MB or smaller.");
+      return;
+    }
+    setFile(next);
+  }
+
+  async function runSample() {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/analyse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sample: true, profile }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Sample analysis failed.");
+      persistReport(data.report);
+      router.push("/report");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sample analysis failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runUpload() {
+    if (!file) {
+      fileInput.current?.click();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      form.set("profile", JSON.stringify(profile));
+      const response = await fetch("/api/analyse", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Analysis failed.");
+      persistReport(data.report);
+      router.push("/report");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Analysis failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkout(plan: "single" | "monthly") {
+    setError(null);
+    setNote(null);
+    const response = await fetch("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan }),
+    });
+    const data = await response.json();
+    if (data.demo) {
+      setNote(data.message);
+      document.getElementById("pricing-note")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    if (data.url) {
+      window.location.href = data.url;
+      return;
+    }
+    setError(data.error || "Checkout could not start.");
+  }
+
+  async function restoreAccess() {
+    setError(null);
+    setNote(null);
+    const response = await fetch("/api/billing/restore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: restoreEmail, confirmation: restoreConfirmation }),
+    });
+    const data = await response.json();
+    if (data.demo) {
+      setNote(data.message);
+      return;
+    }
+    if (!response.ok) {
+      setError(data.error || "Access could not be restored.");
+      return;
+    }
+    setNote(
+      data.plan === "monthly"
+        ? "Monthly access restored on this device."
+        : data.credits === 0
+          ? "This single-tender payment was found, and that analysis credit has already been used."
+          : "Single-tender access restored on this device.",
+    );
+    setStatus((current) => (current ? { ...current, entitled: true, plan: data.plan } : current));
+  }
+
+  async function manageSubscription() {
+    setError(null);
+    setNote(null);
+    const response = await fetch("/api/billing/portal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: restoreEmail, confirmation: restoreConfirmation }),
+    });
+    const data = await response.json();
+    if (data.demo) {
+      setNote(data.message);
+      return;
+    }
+    if (data.url) {
+      window.location.href = data.url;
+      return;
+    }
+    setError(data.error || "The billing portal could not be opened.");
+  }
+
+  function openRecent(id: string) {
+    const raw = localStorage.getItem(`bidcheck-report:${id}`);
+    if (!raw) return;
+    sessionStorage.setItem("bidcheck-report", raw);
+    localStorage.setItem("bidcheck-report", raw);
+    router.push("/report");
+  }
+
+  return (
+    <>
+      <section className="hero">
+        <div className="wrap hero-grid">
+          <div className="hero-copy">
+            <p className="eyebrow">WA & Australian tender intelligence</p>
+            <h1>Know in minutes whether the RFT is worth the bid.</h1>
+            <p className="lead">
+              Upload a WA or Australian RFT PDF and get a Go/No-Go brief before the bid meeting.
+            </p>
+            <ul className="trust-list">
+              <li>
+                <ShieldCheck size={18} strokeWidth={1.75} />
+                <span>Built for WALGA, Tenders WA, AS 2124 and AS 4000 RFTs</span>
+              </li>
+              <li>
+                <Lock size={18} strokeWidth={1.75} />
+                <span>In-memory processing with zero PDF storage</span>
+              </li>
+              <li>
+                <Clock3 size={18} strokeWidth={1.75} />
+                <span>Under 2 minutes from PDF to Go/No-Go brief</span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="workspace" id="workspace">
+            <h2>Analyse a tender</h2>
+            <p className="muted">Real PDFs up to 25 MB. Page-level extraction, then an AU/WA procurement read.</p>
+            <label
+              className={`dropzone ${drag ? "active" : ""}`}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setDrag(true);
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDrag(false);
+                takeFile(event.dataTransfer.files[0]);
+              }}
+            >
+              <span className="dropzone-icon">
+                {file ? <FileUp size={20} strokeWidth={1.75} /> : <UploadCloud size={20} strokeWidth={1.75} />}
+              </span>
+              <span className="pdf-badge">PDF</span>
+              <strong>{fileLabel}</strong>
+              <p>{file ? "Ready to analyse. PDFs stay in memory and are never stored." : "PDF only. Text-based RFTs work best."}</p>
+              <input
+                ref={fileInput}
+                id="rft-file"
+                type="file"
+                accept="application/pdf,.pdf"
+                hidden
+                onChange={(event) => takeFile(event.target.files?.[0])}
+              />
+            </label>
+
+            <div className="profile">
+              <button
+                type="button"
+                className="profile-bar"
+                onClick={() => setProfileOpen((open) => !open)}
+                aria-expanded={profileOpen}
+              >
+                <span>{profileSummary(profile)}</span>
+                <em>{profileOpen ? "Hide" : "Edit"}</em>
+              </button>
+              {profileOpen ? (
+                <div className="profile-panel">
+                  <div className="chip-row">
+                    {TRADES.map((trade) => (
+                      <button
+                        key={trade.id}
+                        type="button"
+                        className={`chip ${profile.tradeType === trade.id ? "on" : ""}`}
+                        onClick={() => update("tradeType", trade.id)}
+                      >
+                        {trade.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="chip-row">
+                    <Toggle label="WA-based" on={profile.waBased} onClick={() => update("waBased", !profile.waBased)} />
+                    <Toggle
+                      label="Regional WA"
+                      on={profile.regionalWa}
+                      onClick={() => update("regionalWa", !profile.regionalWa)}
+                    />
+                    <Toggle label="ISO 9001" on={profile.iso9001} onClick={() => update("iso9001", !profile.iso9001)} />
+                    <Toggle
+                      label="ISO 45001"
+                      on={profile.iso45001}
+                      onClick={() => update("iso45001", !profile.iso45001)}
+                    />
+                    <Toggle
+                      label="Electrical licence"
+                      on={profile.electricalLicence}
+                      onClick={() => update("electricalLicence", !profile.electricalLicence)}
+                    />
+                    <Toggle
+                      label="Plumbing licence"
+                      on={profile.plumbingLicence}
+                      onClick={() => update("plumbingLicence", !profile.plumbingLicence)}
+                    />
+                    <Toggle
+                      label="Builder registration"
+                      on={profile.builderRegistration}
+                      onClick={() => update("builderRegistration", !profile.builderRegistration)}
+                    />
+                    <Toggle
+                      label="Workers Comp"
+                      on={profile.workersComp}
+                      onClick={() => update("workersComp", !profile.workersComp)}
+                    />
+                    <Toggle
+                      label="PI cover"
+                      on={profile.professionalIndemnity}
+                      onClick={() => update("professionalIndemnity", !profile.professionalIndemnity)}
+                    />
+                  </div>
+                  <div className="segmented" role="group" aria-label="Public liability cover">
+                    <span>Public liability</span>
+                    {PL_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className={profile.publicLiability === option.id ? "on" : ""}
+                        onClick={() => update("publicLiability", option.id)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="workspace-actions">
+              <button className="btn btn-primary" type="button" onClick={() => void runUpload()} disabled={busy}>
+                {file ? (
+                  <>
+                    Analyse RFT <ArrowRight size={16} strokeWidth={1.75} />
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud size={16} strokeWidth={1.75} /> Upload RFT PDF
+                  </>
+                )}
+              </button>
+              <button className="btn btn-secondary" type="button" onClick={() => void runSample()} disabled={busy}>
+                Try Sample WA Council RFT
+              </button>
+            </div>
+            {busy ? (
+              <div className="loading" role="status">
+                <span className="spinner" aria-hidden="true" />
+                <ol className="load-steps">
+                  {LOADING_STEPS.map((label, index) => (
+                    <li key={label} className={index === step ? "on" : index < step ? "done" : ""}>
+                      {index + 1}. {label}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : null}
+            {error ? <div className="alert">{error}</div> : null}
+            {recent.length ? (
+              <div className="recent-list">
+                <h3>Recent analyses</h3>
+                {recent.map((item) => (
+                  <button key={item.id} type="button" className="recent-item" onClick={() => openRecent(item.id)}>
+                    <strong className="nums">
+                      {item.verdict} · {item.score}
+                    </strong>
+                    <span>
+                      {item.principal} — {item.title}
+                      {item.preview ? " · preview" : ""}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="section">
+        <div className="wrap">
+          <h2>What estimators actually take into the bid meeting</h2>
+          <div className="cards-3">
+            <article className="card">
+              <h3>Go / No-Go scorecard</h3>
+              <p className="muted">A 0–100 score, GO / CONDITIONAL / NO-GO badge, and the blockers that should stop a bid.</p>
+            </article>
+            <article className="card">
+              <h3>Compliance matrix</h3>
+              <p className="muted">Licences, $10M/$20M PL, Workers Comp, PI, ISO, ABN and WA Buy Local, with page references.</p>
+            </article>
+            <article className="card">
+              <h3>Returnables and red flags</h3>
+              <p className="muted">A checkable schedule list plus LDs, retention, AS 4000 / AS 2124 and indemnity warnings.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section className="section" id="pricing" style={{ paddingTop: 0 }}>
+        <div className="wrap">
+          <h2>Straightforward pricing</h2>
+          <p className="muted">Pay per tender, or keep the bench moving with unlimited monthly analyses. Prices inc GST.</p>
+          <div className="price-grid">
+            <article className="card">
+              <h3>Single Tender</h3>
+              <div className="price">A$79</div>
+              <p className="muted">inc GST · one uploaded RFT analysis</p>
+              <ul className="feature-list">
+                <li><Check size={16} strokeWidth={1.75} /> Full Go/No-Go brief for one uploaded RFT</li>
+                <li><Check size={16} strokeWidth={1.75} /> Compliance matrix, citations and exports</li>
+                <li><Check size={16} strokeWidth={1.75} /> Restore on another device with the payment reference</li>
+              </ul>
+              <button className="btn btn-secondary" type="button" onClick={() => void checkout("single")}>
+                Buy one tender
+              </button>
+            </article>
+            <article className="card featured">
+              <span className="popular-pill">Most Popular</span>
+              <h3>Unlimited Monthly</h3>
+              <div className="price">A$99/mo</div>
+              <p className="muted">inc GST · unlimited uploaded tenders for teams pricing every week</p>
+              <ul className="feature-list">
+                <li><Check size={16} strokeWidth={1.75} /> Unlimited uploaded RFT analyses</li>
+                <li><Check size={16} strokeWidth={1.75} /> AI briefing notes, schedules and red flags</li>
+                <li><Check size={16} strokeWidth={1.75} /> Manage the subscription from any device</li>
+              </ul>
+              <button className="btn btn-primary" type="button" onClick={() => void checkout("monthly")}>
+                Start monthly
+              </button>
+            </article>
+          </div>
+          <div className="billing-tools card">
+            <h3>Already paid?</h3>
+            <p className="muted">
+              Restore access with the checkout email and the Stripe payment confirmation from the original purchase.
+            </p>
+            <div className="restore-row">
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                placeholder="Checkout email"
+                value={restoreEmail}
+                onChange={(event) => setRestoreEmail(event.target.value)}
+              />
+              <input
+                type="text"
+                autoComplete="off"
+                placeholder="cs_…, pi_… or receipt number"
+                value={restoreConfirmation}
+                onChange={(event) => setRestoreConfirmation(event.target.value)}
+              />
+              <button className="btn btn-secondary" type="button" onClick={() => void restoreAccess()}>
+                Restore Access
+              </button>
+              <button className="btn btn-primary" type="button" onClick={() => void manageSubscription()}>
+                Manage Subscription
+              </button>
+            </div>
+            {status?.billing === "live" && status.entitled ? (
+              <p className="ok">Paid access is active on this device{status.plan ? ` · ${status.plan}` : ""}.</p>
+            ) : null}
+          </div>
+          {note ? (
+            <div className="ok" id="pricing-note">
+              {note}
+            </div>
+          ) : (
+            <div id="pricing-note" />
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`chip ${on ? "on" : ""}`} onClick={onClick}>
+      {label}
+    </button>
+  );
+}
+
+function profileSummary(profile: CompanyProfile): string {
+  const trade = TRADES.find((item) => item.id === profile.tradeType)?.label ?? "Trade";
+  const location = profile.waBased ? "WA" : "Not WA";
+  const pl = profile.publicLiability === "none" ? "No PL" : `${profile.publicLiability === "20m" ? "$20M" : "$10M"} PL`;
+  const wc = profile.workersComp ? "Workers Comp" : "No Workers Comp";
+  return `${trade} · ${location} · ${pl} · ${wc}`;
+}

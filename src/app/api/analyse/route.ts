@@ -1,0 +1,118 @@
+import { NextResponse } from "next/server";
+import { analysePdfBytes, analyseSample, sanitizeProfile, toPreviewReport } from "@/lib/analyse";
+import {
+  beginSingleConsume,
+  billingMode,
+  canAnalyseUpload,
+  consumeCredit,
+  endSingleConsume,
+  entitlementCookie,
+  markSingleTenderConsumed,
+  readEntitlement,
+  verifyLiveEntitlement,
+} from "@/lib/billing";
+import { PdfExtractError } from "@/lib/pdf-extract";
+import { allowGlobal, allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
+import type { CompanyProfile } from "@/lib/types";
+
+export const runtime = "nodejs";
+export const maxDuration = 90;
+
+const MAX_BYTES = 25 * 1024 * 1024;
+
+export async function POST(request: Request) {
+  try {
+    assertSameOrigin(request);
+  } catch {
+    return NextResponse.json({ error: "Cross-site request blocked." }, { status: 403 });
+  }
+
+  if (!allowRequest(`analyse:${clientKey(request)}`, 12, 10 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "Too many analyses from this network. Wait a few minutes and try again." },
+      { status: 429 },
+    );
+  }
+  if (!allowGlobal("analyse", 40, 10 * 60 * 1000)) {
+    return NextResponse.json(
+      { error: "BidCheck AU is handling a lot of tenders right now. Wait a few minutes and try again." },
+      { status: 429 },
+    );
+  }
+
+  const contentType = request.headers.get("content-type") ?? "";
+
+  try {
+    if (contentType.includes("application/json")) {
+      const body = (await request.json()) as { sample?: boolean; profile?: Partial<CompanyProfile> };
+      if (!body.sample) {
+        return NextResponse.json({ error: "Upload a PDF or request the sample RFT." }, { status: 400 });
+      }
+      const report = await analyseSample(sanitizeProfile(body.profile));
+      return NextResponse.json({ report, billing: billingMode() });
+    }
+
+    const entitlement = await verifyLiveEntitlement(readEntitlement(request.headers.get("cookie")));
+    const unlocked = canAnalyseUpload(entitlement);
+    const singleSession = unlocked && billingMode() === "live" && entitlement?.plan === "single" ? entitlement.sid : null;
+    if (singleSession && !beginSingleConsume(singleSession)) {
+      return NextResponse.json({ error: "This tender credit is already being used." }, { status: 409 });
+    }
+
+    try {
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!(file instanceof File)) {
+        return NextResponse.json({ error: "Choose an RFT PDF to analyse." }, { status: 400 });
+      }
+      if (file.size > MAX_BYTES) {
+        return NextResponse.json({ error: "PDFs must be 25 MB or smaller." }, { status: 413 });
+      }
+      const profile = parseProfileField(form.get("profile"));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const fullReport = await analysePdfBytes({
+        bytes,
+        fileName: safeFileName(file.name),
+        profile,
+        source: "upload",
+        includeLlm: unlocked,
+      });
+      const report = unlocked ? fullReport : toPreviewReport(fullReport);
+
+      const response = NextResponse.json({
+        report,
+        billing: billingMode(),
+        preview: report.preview,
+      });
+      if (unlocked && billingMode() === "live" && entitlement?.plan === "single") {
+        await markSingleTenderConsumed(entitlement);
+        response.headers.append("Set-Cookie", entitlementCookie(consumeCredit(entitlement)));
+      }
+      return response;
+    } finally {
+      if (singleSession) endSingleConsume(singleSession);
+    }
+  } catch (error) {
+    if (!(error instanceof PdfExtractError)) {
+      console.error("BidCheck analysis failed", error instanceof Error ? error.message : "unknown error");
+    }
+    const message =
+      error instanceof PdfExtractError
+        ? error.message
+        : "The PDF could not be analysed. Try a text-based RFT under 25 MB.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+function parseProfileField(value: FormDataEntryValue | null): Partial<CompanyProfile> {
+  if (typeof value !== "string" || !value) return {};
+  try {
+    return sanitizeProfile(JSON.parse(value) as Partial<CompanyProfile>);
+  } catch {
+    return {};
+  }
+}
+
+function safeFileName(name: string): string {
+  return name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "tender.pdf";
+}

@@ -1,0 +1,709 @@
+import {
+  annexureWindow,
+  findAllCitations,
+  findCitation,
+  fullText,
+  isInactiveAnnexureValue,
+  operativePages,
+  pageContains,
+  sentenceFor,
+} from "./citations";
+import type {
+  Citation,
+  CompanyProfile,
+  DateItem,
+  PageText,
+  RedFlag,
+  ScheduleItem,
+} from "./types";
+
+export type ParsedTender = {
+  tenderTitle: string;
+  principal: string;
+  reference: string | null;
+  timezone: string;
+  timezoneNote: string;
+  dates: DateItem[];
+  requirements: ExtractedRequirements;
+  schedules: ScheduleItem[];
+  redFlags: RedFlag[];
+};
+
+export type ExtractedRequirements = {
+  publicLiabilityMillions: number | null;
+  publicLiabilityCitation: Citation | null;
+  workersComp: boolean;
+  workersCompMillions: number | null;
+  workersCompCitation: Citation | null;
+  professionalIndemnityMillions: number | null;
+  piCitation: Citation | null;
+  electricalLicence: boolean;
+  electricalCitation: Citation | null;
+  plumbingLicence: boolean;
+  plumbingCitation: Citation | null;
+  builderRegistration: boolean;
+  builderCitation: Citation | null;
+  licencesRequired: boolean;
+  licencesCitation: Citation | null;
+  iso9001: boolean;
+  iso9001Required: boolean;
+  iso9001Citation: Citation | null;
+  iso45001: boolean;
+  iso45001Required: boolean;
+  iso45001Citation: Citation | null;
+  qualitySystem: boolean;
+  qualityCitation: Citation | null;
+  siteInduction: boolean;
+  inductionCitation: Citation | null;
+  abn: boolean;
+  abnCitation: Citation | null;
+  buyLocal: boolean;
+  buyLocalCitation: Citation | null;
+  regionalPreference: boolean;
+  regionalCitation: Citation | null;
+  whiteCard: boolean;
+  whiteCardCitation: Citation | null;
+  waMention: boolean;
+};
+
+const MONTHS: Record<string, number> = {
+  january: 0,
+  february: 1,
+  march: 2,
+  april: 3,
+  may: 4,
+  june: 5,
+  july: 6,
+  august: 7,
+  september: 8,
+  october: 9,
+  november: 10,
+  december: 11,
+};
+
+const PLACEHOLDER_PRINCIPAL = /^(?:the\s+)?(?:principal|contractor|tenderer|superintendent|shire of principal|city of principal)$/i;
+
+export function parseTender(pages: PageText[]): ParsedTender {
+  const text = fullText(pages);
+  const timezone = detectTimezone(text);
+  const timezoneNote =
+    timezone === "AWST"
+      ? "Times are treated as Australian Western Standard Time (AWST, UTC+8) unless the RFT states otherwise."
+      : timezone === "AEST"
+        ? "Times are treated as Australian Eastern Standard Time (AEST, UTC+10) unless the RFT states otherwise. Confirm daylight saving if the close falls in summer."
+        : "Confirm the closing timezone in the RFT. WA tenders are usually AWST; east-coast tenders are usually AEST/AEDT.";
+
+  return {
+    tenderTitle: extractTitle(pages, text),
+    principal: extractPrincipal(pages, text),
+    reference: extractReference(text),
+    timezone,
+    timezoneNote,
+    dates: extractDates(pages, timezone),
+    requirements: extractRequirements(pages, text),
+    schedules: extractSchedules(pages),
+    redFlags: extractRedFlags(pages, text),
+  };
+}
+
+function detectTimezone(text: string): string {
+  if (/\bAWST\b|Western Standard Time|UTC\+8/i.test(text)) return "AWST";
+  if (/\bAEST\b|\bAEDT\b|Eastern Standard Time/i.test(text)) return "AEST";
+  if (/Western Australia|\bWA\b|Perth/i.test(text)) return "AWST";
+  if (/New South Wales|Victoria|Queensland|\bNSW\b|\bVIC\b|\bQLD\b/i.test(text)) return "AEST";
+  return "local time as stated";
+}
+
+function extractTitle(pages: PageText[], text: string): string {
+  const cover = pages[0]?.text ?? text;
+  const lines = cover
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const labelled = cover.match(
+    /Request for Tender\s*:\s*([^\n]+(?:\n(?!Deadline|Address for Delivery|Closing|RFT Number)[^\n]+){0,2})/i,
+  );
+  if (labelled?.[1]) {
+    const title = cleanTitle(labelled[1].replace(/\n/g, " "));
+    if (title.length > 8) return title;
+  }
+
+  const rftLine = lines.findIndex((line) => /^(?:RFT|RFQ|EOI|ITT)\b/i.test(line));
+  if (rftLine >= 0) {
+    const collected: string[] = [];
+    for (const line of lines.slice(rftLine + 1)) {
+      if (/^(deadline|address for delivery|closing|rft number|tender closing)\b/i.test(line)) break;
+      if (/invites|tenders close|principal:/i.test(line)) break;
+      collected.push(line);
+      if (collected.join(" ").length > 110) break;
+    }
+    if (collected.length) return cleanTitle(collected.join(" "));
+  }
+
+  const refIndex = lines.findIndex(
+    (line) => /^(?:RFT|RFQ|EOI|ITT)\b/i.test(line) || /request for tender/i.test(line),
+  );
+  if (refIndex >= 0) {
+    const collected: string[] = [];
+    const startLine = lines[refIndex];
+    const afterLabel = startLine.match(/request for tender\s*:\s*(.+)/i);
+    if (afterLabel?.[1]) collected.push(afterLabel[1]);
+    for (const line of lines.slice(refIndex + 1)) {
+      if (/^(deadline|address for delivery|closing|rft number)\b/i.test(line)) break;
+      if (/invites|tender closing|tenders close|principal:|lodgement:/i.test(line)) break;
+      if (
+        (/^(request for tender|western australia)$/i.test(line) ||
+          (/^(?:RFT|RFQ|EOI|ITT)\b/i.test(line) && line.length < 24)) &&
+        collected.length === 0
+      ) {
+        continue;
+      }
+      collected.push(line);
+      if (collected.join(" ").length > 110) break;
+    }
+    if (collected.length) return cleanTitle(collected.join(" "));
+  }
+
+  const named = text.match(
+    /((?:Road|Street|Civil|Electrical|Building|Drainage|Pavement)[^\n]{8,90}(?:Upgrade|Works|Construction|Rehabilitation|Widening|Services)[^\n]{0,40})/i,
+  );
+  if (named) return cleanTitle(named[1]);
+  const firstLong = lines.find(
+    (line) => line.length > 28 && line.length < 140 && !/request for tender|page \d|deadline:/i.test(line),
+  );
+  return firstLong ? cleanTitle(firstLong) : "Untitled Request for Tender";
+}
+
+function cleanTitle(value: string): string {
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/[·|]+/g, " ")
+    .replace(/\s*(?:Deadline|Address for Delivery|Closing)\s*:.*$/i, "")
+    .replace(/^Request for Tender\s*:\s*/i, "")
+    .trim();
+}
+
+function extractPrincipal(pages: PageText[], text: string): string {
+  const councils = [...text.matchAll(/\b((?:City|Shire|Town|Regional Council) of [A-Za-z]+)/gi)].map((match) =>
+    tidyPrincipal(match[1]),
+  );
+  const realCouncils = councils.filter((name) => !PLACEHOLDER_PRINCIPAL.test(name));
+  const cover = pages[0]?.text ?? "";
+  const coverCouncil = realCouncils.find((name) => new RegExp(name, "i").test(cover));
+  if (coverCouncil) return coverCouncil;
+
+  const labelled = text.match(/(?:^|\n)Principal\s*[:\-]\s*([^\n]{3,80})/i);
+  if (labelled?.[1]) {
+    const value = tidyPrincipal(labelled[1]);
+    if (!PLACEHOLDER_PRINCIPAL.test(value) && !/principal/i.test(value)) return value;
+  }
+
+  if (realCouncils.length) {
+    const counts = new Map<string, number>();
+    for (const name of realCouncils) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  }
+
+  const agency = text.match(
+    /\b((?:Main Roads|Department of|Water Corporation|Western Power|Horizon Power)[A-Za-z ]{0,40})/,
+  );
+  if (agency?.[1]) return tidyPrincipal(agency[1]);
+  return "Principal not clearly named";
+}
+
+function tidyPrincipal(value: string): string {
+  return value
+    .replace(/\s+/g, " ")
+    .replace(/[.,;:]+$/g, "")
+    .replace(/\b([A-Za-z]+)\b/g, (word) =>
+      /^(of|and|the)$/i.test(word) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+    )
+    .trim();
+}
+
+function extractReference(text: string): string | null {
+  const labelled = text.match(/\bRFT\s*Number\s*:\s*((?:RFT)?\s*\d{1,4}(?:[\/.-]\d{1,4}){0,3})/i);
+  if (labelled?.[1]) {
+    const raw = labelled[1].replace(/\s+/g, "");
+    return /^rft/i.test(raw) ? raw : `RFT ${raw}`;
+  }
+  const dotted = text.match(/\b((?:RFT|RFQ|EOI|ITT|ATM)\s*\d{1,4}(?:[\/.-]\d{1,4}){1,3})\b/i);
+  if (dotted?.[1]) return dotted[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT|ATM)\s*/i, "$1 ");
+  const plain = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s?\d{2,6})\b/i);
+  return plain?.[1]?.replace(/\s+/g, " ") ?? null;
+}
+
+function extractDates(pages: PageText[], timezone: string): DateItem[] {
+  const items: DateItem[] = [];
+  const closing = findBestDateCitation(pages, [
+    /Deadline\s*:\s*[^\n]{0,90}/i,
+    /Deadline for this request is[^.\n]{0,90}/i,
+    /tenders?\s+close[sd]?\s+at[^.\n]{0,90}/i,
+    /tender closing(?: date(?: and time)?)?[:\s][^.\n]{0,90}/i,
+    /closing date(?: and time)?[:\s][^.\n]{0,90}/i,
+  ]);
+  items.push({
+    id: "closing",
+    label: "Tender closing",
+    value: closing
+      ? tidyDateValue(closing.excerpt)
+      : "Closing date not clearly extracted — check the RFT cover and lodgement clause.",
+    timezone: closing && /\bAWST\b/i.test(closing.excerpt) ? "AWST" : timezone,
+    mandatory: true,
+    citation: closing,
+  });
+
+  const briefing = findCitation(pages, [
+    /does not intend to conduct a tender briefing[^.\n]{0,80}/i,
+    /non-mandatory Tender Briefing[^.\n]{0,140}/i,
+    /mandatory tender briefing[^.\n]{0,140}/i,
+    /Tender Briefing\s*\/\s*Site Inspection[^.\n]{0,160}/i,
+    /mandatory site (?:visit|inspection|meeting)[^.\n]{0,140}/i,
+    /site inspection[^.\n]{0,120}/i,
+    /tender briefing[^.\n]{0,140}/i,
+  ]);
+  if (briefing) {
+    const noBriefing = /does not intend|no tender briefing|not conducting/i.test(briefing.excerpt);
+    const mandatory = !noBriefing && /mandatory/i.test(briefing.excerpt) && !/non-mandatory/i.test(briefing.excerpt);
+    items.push({
+      id: "briefing",
+      label: noBriefing
+        ? "Briefing / site visit"
+        : mandatory
+          ? "Mandatory briefing / site visit"
+          : "Briefing / site visit",
+      value: tidyDateValue(briefing.excerpt),
+      timezone: /\bAWST\b/i.test(briefing.excerpt) ? "AWST" : timezone,
+      mandatory,
+      citation: briefing,
+    });
+  }
+
+  const questions = findCitation(pages, [
+    /no requests for information or clarification[^.\n]{0,120}/i,
+    /later than\s+\d+\s+days prior to the Deadline[^.\n]{0,40}/i,
+    /deadline for questions[^.\n]{0,100}/i,
+    /questions and requests for clarification[^.\n]{0,100}/i,
+    /(?:RFI|clarification)s? (?:must be|close|deadline)[^.\n]{0,100}/i,
+    /last date for questions[^.\n]{0,80}/i,
+  ]);
+  if (questions) {
+    items.push({
+      id: "questions",
+      label: "Q&A / clarification deadline",
+      value: tidyDateValue(questions.excerpt),
+      timezone,
+      mandatory: false,
+      citation: questions,
+    });
+  }
+
+  const term = findBestDateCitation(pages, [
+    /contract term[:\s][^.\n]{0,140}/i,
+    /Date for Practical Completion[:\s][^.\n]{0,80}/i,
+    /period for Practical Completion[:\s][^.\n]{0,80}/i,
+    /completed on or before[^.\n]{0,60}/i,
+    /Defects Liability Period[:\s][^.\n]{0,80}/i,
+    /period of (?:the )?contract is[^.\n]{0,120}/i,
+  ]);
+  if (term) {
+    items.push({
+      id: "term",
+      label: "Contract term",
+      value: tidyDateValue(term.excerpt),
+      timezone: null,
+      mandatory: false,
+      citation: term,
+    });
+  }
+
+  return items;
+}
+
+function findBestDateCitation(pages: PageText[], patterns: RegExp[]): Citation | null {
+  const hits = patterns.flatMap((pattern) => findAllCitations(pages, pattern));
+  const dated = hits.find((hit) => parseAuDate(hit.excerpt) || parseAuDate(hit.pageText.slice(hit.index, hit.index + 160)));
+  const chosen = dated ?? hits[0] ?? null;
+  if (!chosen) return findCitation(pages, patterns);
+  const expanded = chosen.pageText.slice(chosen.index, chosen.index + 180).replace(/\s+/g, " ").trim();
+  return {
+    page: chosen.page,
+    clause: chosen.clause,
+    excerpt: parseAuDate(expanded) ? expanded : chosen.excerpt,
+  };
+}
+
+function tidyDateValue(excerpt: string): string {
+  return excerpt.replace(/\s+/g, " ").trim();
+}
+
+export function parseAuDate(value: string): Date | null {
+  const iso = value.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const named = value.match(
+    /\b(\d{1,2})(?:st|nd|rd|th)?\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b/i,
+  );
+  if (named) {
+    return new Date(Number(named[3]), MONTHS[named[2].toLowerCase()], Number(named[1]));
+  }
+  const slash = value.match(/\b(\d{1,2})[\/.](\d{1,2})[\/.](20\d{2})\b/);
+  if (slash) return new Date(Number(slash[3]), Number(slash[2]) - 1, Number(slash[1]));
+  return null;
+}
+
+function extractRequirements(pages: PageText[], text: string): ExtractedRequirements {
+  const operative = operativePages(pages);
+  const operativeText = fullText(operative);
+  const plCitation = findCitation(operative, [
+    /public liability[^.\n]{0,80}/i,
+    /\$\s?20\s?(?:million|m)\b[^.\n]{0,40}public liability/i,
+  ]);
+  const wcCitation = findWorkersCompCitation(operative);
+  const piCitation = findCitation(operative, [/professional indemnity[^.\n]{0,90}/i]);
+  const elecCitation = findCitation(operative, [
+    /electrical contractor(?:'|’)?s? licence[^.\n]{0,80}/i,
+    /electrical licence[^.\n]{0,60}/i,
+  ]);
+  const plumbCitation = findCitation(operative, [/plumb(?:ing|er)(?:'|’)?s? licence[^.\n]{0,60}/i]);
+  const builderCitation = findCitation(operative, [
+    /builder(?:'|’)?s? registration[^.\n]{0,60}/i,
+    /registered builder[^.\n]{0,60}/i,
+  ]);
+  const licencesCitation = findCitation(operative, [
+    /licen[cs]es required[^.\n]{0,80}/i,
+    /evidence of licen[cs]es[^.\n]{0,80}/i,
+    /business registration[^.\n]{0,60}/i,
+  ]);
+  const iso9001Citation = findCitation(operative, [/ISO\s?9001[^.\n]{0,70}/i]);
+  const iso45001Citation = findCitation(operative, [/ISO\s?45001[^.\n]{0,70}/i, /ISO\s?14001[^.\n]{0,40}/i]);
+  const qualityCitation = findCitation(operative, [
+    /quality assurance[^.\n]{0,80}/i,
+    /quality system[^.\n]{0,80}/i,
+  ]);
+  const inductionCitation = findCitation(operative, [
+    /(?:principal|shire|contractor|project|online|safety)\s+induction[^.\n]{0,80}/i,
+    /SCC\s*14\s+Induction/i,
+    /project induction[^.\n]{0,60}/i,
+  ]);
+  const abnCitation = findCitation(operative, [/\bABN\b[^.\n]{0,70}/i]);
+  const buyLocalCitation = findCitation(operative, [/Buy Local[^.\n]{0,90}/i]);
+  const regionalCitation = findCitation(operative, [
+    /Regional Price Preference(?: Policy)?[^.\n]{0,100}/i,
+    /Local Purchasing Preference[^.\n]{0,80}/i,
+  ]);
+  const whiteCardCitation = findCitation(operative, [/white card|construction induction[^.\n]{0,60}/i]);
+
+  return {
+    publicLiabilityMillions: extractInsuranceMillions(operativeText, /public liability/i),
+    publicLiabilityCitation: plCitation,
+    workersComp: Boolean(wcCitation),
+    workersCompMillions: extractWorkersCompMillions(operative),
+    workersCompCitation: wcCitation,
+    professionalIndemnityMillions: extractInsuranceMillions(operativeText, /professional indemnity/i),
+    piCitation,
+    electricalLicence: Boolean(elecCitation),
+    electricalCitation: elecCitation,
+    plumbingLicence: Boolean(plumbCitation),
+    plumbingCitation: plumbCitation,
+    builderRegistration: Boolean(builderCitation),
+    builderCitation,
+    licencesRequired: Boolean(licencesCitation),
+    licencesCitation,
+    iso9001: Boolean(iso9001Citation),
+    iso9001Required: isMandatoryRequirement(sentenceFor(operative, /ISO\s?9001/i)),
+    iso9001Citation,
+    iso45001: Boolean(iso45001Citation),
+    iso45001Required: isMandatoryRequirement(sentenceFor(operative, /ISO\s?45001/i)),
+    iso45001Citation,
+    qualitySystem: Boolean(qualityCitation),
+    qualityCitation,
+    siteInduction: Boolean(inductionCitation),
+    inductionCitation,
+    abn: Boolean(abnCitation) || pageContains(operative, /\bABN\b/),
+    abnCitation,
+    buyLocal: Boolean(buyLocalCitation),
+    buyLocalCitation,
+    regionalPreference: Boolean(regionalCitation),
+    regionalCitation,
+    whiteCard: Boolean(whiteCardCitation),
+    whiteCardCitation,
+    waMention: /Western Australia|\bWA\b|AWST/i.test(text),
+  };
+}
+
+function extractInsuranceMillions(text: string, label: RegExp): number | null {
+  const window = sliceAround(text, label, 220);
+  if (!window) return null;
+  const million = window.match(/\$?\s?(\d+(?:\.\d+)?)\s*(?:million|m)\b/i);
+  if (million) return Number(million[1]);
+  const full = window.match(/\$\s?(\d{1,3}(?:,\d{3}){2,})/);
+  if (full) return Number(full[1].replace(/,/g, "")) / 1_000_000;
+  const plain = window.match(/\$\s?(\d{7,9})\b/);
+  if (plain) return Number(plain[1]) / 1_000_000;
+  return null;
+}
+
+function sliceAround(text: string, label: RegExp, radius: number): string | null {
+  const match = label.exec(text);
+  if (!match || match.index === undefined) return null;
+  return text.slice(Math.max(0, match.index - 20), match.index + radius);
+}
+
+function extractSchedules(pages: PageText[]): ScheduleItem[] {
+  const found = new Map<string, ScheduleItem>();
+  const operative = operativePages(pages);
+  let nextScheduleId = 1;
+
+  const add = (name: string, page: number, excerpt: string, required = true) => {
+    const cleaned = name
+      .replace(/\s+/g, " ")
+      .replace(/[.…]+$/g, "")
+      .replace(/\(mandatory\)/i, "")
+      .replace(/[☐☑□]+/g, "")
+      .trim();
+    if (cleaned.length < 8 || cleaned.length > 110) return;
+    if (/schedule of rates of prices in the|pricing schedule includes|pricing schedule submitted|obtainable by|pursuant to their/i.test(cleaned)) {
+      return;
+    }
+    const key = cleaned.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const scheduleNo = cleaned.match(/^schedule\s+([a-z0-9]+)/i)?.[1]?.toLowerCase();
+    const existingKey = [...found.keys()].find((existing) => {
+      if (existing === key || existing.includes(key) || key.includes(existing)) return true;
+      const existingNo = found.get(existing)?.name.match(/^schedule\s+([a-z0-9]+)/i)?.[1]?.toLowerCase();
+      return Boolean(scheduleNo && existingNo && scheduleNo === existingNo);
+    });
+    if (existingKey) {
+      const existing = found.get(existingKey);
+      if (existing && page >= (existing.citation?.page ?? 0) && cleaned.length <= existing.name.length + 8) {
+        found.delete(existingKey);
+      } else {
+        return;
+      }
+    }
+    found.set(key, {
+      id: `sch-${nextScheduleId++}`,
+      name: cleaned,
+      required,
+      citation: { page, clause: null, excerpt },
+    });
+  };
+
+  for (const page of operative) {
+    const numbered = /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Schedule\s+(\d+)\s*[–\-:]\s*([^\n]{3,80})/gi;
+    let match: RegExpExecArray | null;
+    while ((match = numbered.exec(page.text))) {
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim());
+    }
+
+    const lettered = /(?:^|\n)\s*[•\-]?\s*Schedule\s+([A-Z])\s*[—\-:]\s*([^\n]{3,80})/gi;
+    while ((match = lettered.exec(page.text))) {
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim());
+    }
+  }
+
+  const namedReturnables: Array<{ pattern: RegExp; name: string }> = [
+    { pattern: /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Form of Tender\b/i, name: "Form of Tender" },
+    { pattern: /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Tenderer'?s Offer\b/i, name: "Tenderer's Offer" },
+    { pattern: /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Compliance Criteria\b/i, name: "Compliance Criteria" },
+    { pattern: /Risk Assessment/i, name: "Risk Assessment" },
+    { pattern: /Local Purchasing Preference/i, name: "Local Purchasing Preference" },
+    { pattern: /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Price Schedule\b/i, name: "Price Schedule" },
+    { pattern: /Work Health and Safety Questionnaire/i, name: "Contractor's Work Health and Safety Questionnaire" },
+    { pattern: /Project Reference Sheet/i, name: "Project Reference Sheet" },
+    { pattern: /Tenderer'?s Resource Schedule|Resources Schedule/i, name: "Tenderer's Resource Schedule" },
+    { pattern: /(?:^|\n)\s*Pricing Schedule\b/i, name: "Pricing Schedule" },
+  ];
+
+  for (const page of operative) {
+    if (/comprised of the following parts/i.test(page.text)) continue;
+    const returnableContext =
+      /complete and return|returnable|submitted with (?:their|your) tender|tick if attached|must complete/i.test(
+        page.text,
+      );
+    for (const item of namedReturnables) {
+      if (!item.pattern.test(page.text)) continue;
+      if (!returnableContext && !/complete and return|part\s+\d/i.test(page.text)) continue;
+      add(item.name, page.page, item.name);
+    }
+  }
+
+  if (found.size === 0) {
+    const fallback = findCitation(pages, [/returnable schedule/i, /schedules to be submitted/i]);
+    if (fallback) {
+      found.set("returnables", {
+        id: "sch-1",
+        name: "Returnable schedules listed in the RFT — confirm each form before lodgement",
+        required: true,
+        citation: fallback,
+      });
+    }
+  }
+
+  return [...found.values()].slice(0, 30);
+}
+
+function isMandatoryRequirement(sentence: string | null): boolean {
+  if (!sentence) return false;
+  if (/desirable|preferred|advantage|considered in/i.test(sentence)) return false;
+  return /must|mandatory|required|shall hold|shall be certified/i.test(sentence);
+}
+
+function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
+  const flags: RedFlag[] = [];
+  const operative = operativePages(pages);
+
+  const ld = firstActiveCitation(operative, [/liquidated damages[^.\n]{0,80}/i, /\bLDs?\b[^.\n]{0,40}per day/i]);
+  if (ld) {
+    flags.push({
+      id: "ld",
+      title: "Liquidated damages",
+      severity: "high",
+      detail: ld.excerpt,
+      citation: ld,
+    });
+  }
+
+  const retention = firstActiveCitation(operative, [
+    /contractor shall provide security[^.\n]{0,80}/i,
+    /retention money on[^.\n]{0,80}/i,
+    /bank guarantees? on[^.\n]{0,80}/i,
+    /bank guarantee[^.\n]{0,100}/i,
+    /retention[^.\n]{0,80}/i,
+    /security of \d+%[^.\n]{0,60}/i,
+  ]);
+  if (retention) {
+    flags.push({
+      id: "retention",
+      title: "Security, retention or bank guarantee",
+      severity: "medium",
+      detail: retention.excerpt,
+      citation: retention,
+    });
+  }
+
+  const as4000 = findCitation(operative, [/AS\s?4000[^.\n]{0,80}/i]);
+  if (as4000 && !/not used|instead of AS\s?4000/i.test(as4000.excerpt)) {
+    flags.push({
+      id: "as4000",
+      title: "AS 4000 contract form",
+      severity: /special conditions|amended/i.test(text) ? "medium" : "low",
+      detail: as4000.excerpt,
+      citation: as4000,
+    });
+  }
+
+  const as2124 = findCitation(operative, [
+    /shall incorporate the General Conditions of Contract AS\s?2124[^.\n]{0,40}/i,
+    /General Conditions of Contract are the Australian Standard AS\s?2124[^.\n]{0,40}/i,
+    /General Conditions of Contract AS\s?2124[^.\n]{0,80}/i,
+  ]) ?? findCitation(operative, [/AS\s?2124-1992[^.\n]{0,40}/i]);
+  if (as2124 && !/not used|instead of AS\s?2124|Means the Australian Standard/i.test(as2124.excerpt)) {
+    flags.push({
+      id: "as2124",
+      title: "AS 2124 contract form",
+      severity: "medium",
+      detail: as2124.excerpt,
+      citation: as2124,
+    });
+  }
+
+  const special = findHeadingCitation(operative, /^(?:\d+\s+)?Special Conditions of Contract\s*$/i)
+    ?? findCitation(operative, [/special conditions of contract[^.\n]{0,90}/i]);
+  if (special) {
+    flags.push({
+      id: "special",
+      title: "Special Conditions of Contract",
+      severity: "medium",
+      detail: "Read the Principal's amendments carefully. Special conditions often shift delay, latent condition and indemnity risk onto the contractor.",
+      citation: special,
+    });
+  }
+
+  const indemnity = findCitation(operative, [
+    /indemnif(?:y|ies|ication)[^.\n]{0,140}/i,
+    /indemnity is not capped/i,
+  ]);
+  if (indemnity) {
+    flags.push({
+      id: "indemnity",
+      title: "Indemnity wording",
+      severity: /not capped|unlimited indemnity|hold harmless/i.test(indemnity.excerpt) ? "high" : "medium",
+      detail: indemnity.excerpt,
+      citation: indemnity,
+    });
+  }
+
+  const tight = findCitation(operative, [
+    /tight turnaround[^.\n]{0,80}/i,
+    /practical completion within \d+\s+weeks/i,
+    /time is of the essence/i,
+  ]);
+  if (tight) {
+    flags.push({
+      id: "programme",
+      title: "Tight programme or turnaround",
+      severity: "medium",
+      detail: tight.excerpt,
+      citation: tight,
+    });
+  }
+
+  const sop = findCitation(operative, [/Security of Payment[^.\n]{0,80}/i]);
+  if (sop) {
+    flags.push({
+      id: "sop",
+      title: "Security of Payment timing",
+      severity: "low",
+      detail: sop.excerpt,
+      citation: sop,
+    });
+  }
+
+  return flags;
+}
+
+function findHeadingCitation(pages: PageText[], heading: RegExp): Citation | null {
+  for (const page of pages) {
+    const line = page.text.split("\n").map((item) => item.trim()).find((item) => heading.test(item));
+    if (!line) continue;
+    return { page: page.page, clause: null, excerpt: line };
+  }
+  return null;
+}
+
+function findWorkersCompCitation(pages: PageText[]): Citation | null {
+  const hits = findAllCitations(pages, /workers(?:'|’)?\s+compensation/i);
+  const withLimit = hits.find((hit) => /\$\s?\d|\d+\s*million/i.test(hit.pageText.slice(hit.index, hit.index + 280)));
+  const chosen = withLimit ?? hits.find((hit) => /must|required|shall|schedule/i.test(hit.excerpt)) ?? hits[0];
+  return chosen ? { page: chosen.page, clause: chosen.clause, excerpt: chosen.excerpt } : null;
+}
+
+function extractWorkersCompMillions(pages: PageText[]): number | null {
+  for (const page of pages) {
+    const match = /workers(?:'|’)?\s+compensation/i.exec(page.text);
+    if (!match || match.index === undefined) continue;
+    const window = page.text.slice(match.index, match.index + 320);
+    const million = window.match(/\$?\s?(\d+(?:\.\d+)?)\s*(?:million|m)\b/i);
+    if (million) return Number(million[1]);
+  }
+  return null;
+}
+
+function firstActiveCitation(pages: PageText[], patterns: RegExp[]): Citation | null {
+  for (const pattern of patterns) {
+    const hits = findAllCitations(pages, pattern);
+    for (const hit of hits) {
+      const window = annexureWindow(hit.pageText, hit.index);
+      if (isInactiveAnnexureValue(window)) continue;
+      return { page: hit.page, clause: hit.clause, excerpt: window || hit.excerpt };
+    }
+  }
+  return null;
+}
+
+export function profileLiabilityMillions(profile: CompanyProfile): number {
+  if (profile.publicLiability === "20m") return 20;
+  if (profile.publicLiability === "10m") return 10;
+  return 0;
+}

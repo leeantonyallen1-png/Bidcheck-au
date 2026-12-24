@@ -1,0 +1,171 @@
+import type { EstimatorBriefing, PageText } from "./types";
+
+const MAX_CHARS = 120_000;
+
+export type LlmEnrichment = EstimatorBriefing;
+
+export function llmConfigured(): "openai" | "anthropic" | null {
+  if (process.env.OPENAI_API_KEY?.trim()) return "openai";
+  if (process.env.ANTHROPIC_API_KEY?.trim()) return "anthropic";
+  return null;
+}
+
+export function anthropicModel(): string {
+  return process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5";
+}
+
+export async function enrichWithLlm(pages: PageText[]): Promise<LlmEnrichment | null> {
+  const provider = llmConfigured();
+  if (!provider) return null;
+  const dossier = buildAnalysisContext(pages);
+  const prompt = `You are assisting Australian construction estimators reviewing a Request for Tender.
+Read the extracted RFT excerpts and return JSON only, with keys:
+- summary: 3-5 sentence executive commercial summary covering scope, close, eligibility and bid risk
+- clarificationQuestions: array of exactly 3 Tenderlink / principal clarification questions an estimator should ask
+- takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
+Do not invent dates, insurance limits, or licences that are not in the text.
+RFT EXCERPTS:
+${dossier}`;
+
+  try {
+    const raw = provider === "openai" ? await callOpenAi(prompt) : await callAnthropic(prompt);
+    return parseEnrichment(raw);
+  } catch (error) {
+    console.error("BidCheck AI analysis failed", error instanceof Error ? error.message : "unknown error");
+    return null;
+  }
+}
+
+export function buildAnalysisContext(pages: PageText[]): string {
+  const selected = new Map<number, string>();
+  const addPage = (page: PageText, excerpt?: string) => {
+    if (selected.has(page.page)) return;
+    selected.set(page.page, excerpt ?? page.text);
+  };
+
+  for (const page of pages.slice(0, 6)) addPage(page);
+
+  const sectionPatterns = [
+    /conditions of (?:tendering|contract)/i,
+    /annexure/i,
+    /liquidated damages/i,
+    /retention|bank guarantee|security/i,
+    /public liability|workers(?:'|’)?\s+compensation|professional indemnity/i,
+    /indemnif|limitation of liability/i,
+    /payment|security of payment/i,
+    /defects liability/i,
+    /special conditions/i,
+    /compliance criteria/i,
+    /returnable|schedule\s+[a-z0-9]|form of tender|price schedule|pricing schedule/i,
+    /deadline|tender briefing|site inspection/i,
+  ];
+
+  for (const page of pages) {
+    if (sectionPatterns.some((pattern) => pattern.test(page.text))) addPage(page);
+  }
+
+  let dossier = [...selected.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([page, text]) => `--- Page ${page} ---\n${text}`)
+    .join("\n\n");
+
+  if (dossier.length < MAX_CHARS) {
+    for (const page of pages) {
+      if (selected.has(page.page)) continue;
+      const next = `${dossier}\n\n--- Page ${page.page} ---\n${page.text}`;
+      if (next.length > MAX_CHARS) break;
+      selected.set(page.page, page.text);
+      dossier = next;
+    }
+  }
+
+  return dossier.slice(0, MAX_CHARS);
+}
+
+async function callOpenAi(prompt: string): Promise<string> {
+  const key = process.env.OPENAI_API_KEY?.trim();
+  if (!key) throw new Error("missing key");
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "gpt-4o-mini",
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Return valid JSON only." },
+        { role: "user", content: prompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error("OpenAI analysis request failed", response.status, detail.slice(0, 400));
+    throw new Error("openai failed");
+  }
+  const data = (await response.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+async function callAnthropic(prompt: string): Promise<string> {
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  if (!key) throw new Error("missing key");
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: anthropicModel(),
+      max_tokens: 1400,
+      temperature: 0.1,
+      messages: [{ role: "user", content: prompt }],
+    }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error("Anthropic analysis request failed", response.status, detail.slice(0, 400));
+    throw new Error("anthropic failed");
+  }
+  const data = (await response.json()) as {
+    content?: { type: string; text?: string }[];
+  };
+  return data.content?.find((part) => part.type === "text")?.text ?? "";
+}
+
+function parseEnrichment(raw: string): LlmEnrichment | null {
+  const jsonText = raw.trim().replace(/^```json\s*/i, "").replace(/```$/, "");
+  try {
+    const parsed = JSON.parse(jsonText) as {
+      summary?: unknown;
+      clarificationQuestions?: unknown;
+      takeaways?: unknown;
+      extraReasons?: unknown;
+    };
+    const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 1200) : "";
+    const clarificationQuestions = asStringList(parsed.clarificationQuestions, 3);
+    const takeaways = asStringList(parsed.takeaways ?? parsed.extraReasons, 3);
+    if (!summary) {
+      console.error("BidCheck AI analysis returned no summary");
+      return null;
+    }
+    return { summary, clarificationQuestions, takeaways };
+  } catch (error) {
+    console.error("BidCheck AI analysis returned invalid JSON", error instanceof Error ? error.message : "parse error");
+    return null;
+  }
+}
+
+function asStringList(value: unknown, limit: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, limit);
+}

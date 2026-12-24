@@ -1,0 +1,540 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  Copy,
+  Download,
+  FileText,
+  HardHat,
+  Sparkles,
+} from "lucide-react";
+import { downloadCsv } from "@/lib/csv";
+import { downloadExecutivePdf } from "@/lib/executive-pdf";
+import { loadCurrentReport, loadRecentReports, persistReport, type RecentReport } from "@/lib/profile-storage";
+import {
+  bidMeetingSummary,
+  briefingStatus,
+  closingFacts,
+  complianceTally,
+  contractForm,
+  highRedFlagCount,
+  needsCapabilityStatement,
+  shortDateLabel,
+} from "@/lib/report-facts";
+import type { AnalysisReport, ComplianceStatus, Verdict } from "@/lib/types";
+
+const JUMPS = [
+  { id: "summary", label: "Summary" },
+  { id: "dates", label: "Dates" },
+  { id: "compliance", label: "Compliance" },
+  { id: "schedules", label: "Schedules" },
+  { id: "flags", label: "Red Flags" },
+];
+
+export function ReportApp() {
+  const [report, setReport] = useState<AnalysisReport | null>(null);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<"all" | "attention">("all");
+  const [copied, setCopied] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentReport[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [activeTab, setActiveTab] = useState("summary");
+
+  useEffect(() => {
+    const parsed = loadCurrentReport();
+    setRecent(loadRecentReports());
+    if (!parsed) return;
+    setReport(parsed);
+    persistReport(parsed);
+    const stored = localStorage.getItem(scheduleKey(parsed.id));
+    if (stored) setChecked(JSON.parse(stored) as Record<string, boolean>);
+  }, []);
+
+  const progress = useMemo(() => {
+    if (!report?.schedules.length) return 0;
+    const done = report.schedules.filter((item) => checked[item.id]).length;
+    return Math.round((done / report.schedules.length) * 100);
+  }, [checked, report]);
+
+  const visibleCompliance = useMemo(() => {
+    if (!report) return [];
+    if (filter === "all") return report.compliance;
+    return report.compliance.filter((item) => item.status === "missing" || item.status === "check");
+  }, [filter, report]);
+
+  function toggle(id: string) {
+    if (!report) return;
+    setChecked((current) => {
+      const next = { ...current, [id]: !current[id] };
+      localStorage.setItem(scheduleKey(report.id), JSON.stringify(next));
+      return next;
+    });
+  }
+
+  async function copySummary() {
+    if (!report) return;
+    await navigator.clipboard.writeText(bidMeetingSummary(report));
+    setCopied("Bid meeting summary copied.");
+  }
+
+  async function exportPdf() {
+    if (!report || report.preview) return;
+    setExporting(true);
+    try {
+      await downloadExecutivePdf(report);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function copyAnaxaBrief() {
+    const brief =
+      "Anaxa Capability Statement enquiry — fixed price $1,500–$2,000 ex GST, 5-day turnaround. Company, trade, licences and recent projects to follow.";
+    void navigator.clipboard.writeText(brief);
+    setCopied("Capability Statement enquiry brief copied. Send it to Anaxa with your company details.");
+  }
+
+  async function checkout(plan: "single" | "monthly") {
+    const response = await fetch("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan }),
+    });
+    const data = await response.json();
+    if (data.url) {
+      window.location.href = data.url;
+      return;
+    }
+    setCopied(data.message || data.error || "Checkout could not start.");
+  }
+
+  if (!report) {
+    return (
+      <div className="wrap report">
+        <div className="card">
+          <h2>No analysis loaded</h2>
+          <p className="muted">Upload an RFT or run the sample tender to open a scorecard.</p>
+          <Link className="btn btn-primary" href="/">
+            Back to BidCheck AU
+          </Link>
+        </div>
+        {recent.length ? <RecentSwitcher recent={recent} /> : null}
+      </div>
+    );
+  }
+
+  const close = closingFacts(report);
+  const tally = complianceTally(report);
+  const locked = report.preview;
+  const briefing = briefingStatus(report);
+  const contract = contractForm(report);
+  const highFlags = highRedFlagCount(report);
+
+  return (
+    <div className="wrap report">
+      <div className="report-bar no-print">
+        <Link className="back-link" href="/">
+          <ArrowLeft size={16} strokeWidth={1.75} />
+          Analyse another RFT
+        </Link>
+        {locked ? null : (
+          <div className="action-group">
+            <button className="btn btn-primary" type="button" onClick={() => void exportPdf()} disabled={exporting}>
+              <Download size={16} strokeWidth={1.75} />
+              {exporting ? "Preparing PDF…" : "Download Executive Brief (.pdf)"}
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => downloadCsv(report)}>
+              <FileText size={16} strokeWidth={1.75} />
+              Export CSV
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => void copySummary()}>
+              <Copy size={16} strokeWidth={1.75} />
+              Copy Summary
+            </button>
+          </div>
+        )}
+      </div>
+      {copied ? <div className="ok">{copied}</div> : null}
+
+      <section className="report-hero" id="summary">
+        <ScoreArc score={report.score} verdict={report.verdict} />
+        <div>
+          <span className={`badge ${report.verdict}`}>{report.verdict}</span>
+          <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
+          <p className="meta-row">
+            <span>{report.principal}</span>
+            {report.reference ? <span>{report.reference}</span> : null}
+            <span className="file-name">{report.fileName}</span>
+            <span className="nums">
+              {report.pageCount} {report.pageCount === 1 ? "page" : "pages"}
+            </span>
+            <span>{report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA procurement parser"}</span>
+          </p>
+          <p>{report.summary}</p>
+        </div>
+      </section>
+
+      <section className="kpi-grid">
+        <article className="fact">
+          <div className="fact-label">
+            <CalendarDays size={16} strokeWidth={1.75} />
+            AWST Closing
+          </div>
+          <strong>{close.value}</strong>
+          {close.closed ? (
+            <em className="closed-badge">CLOSED</em>
+          ) : close.daysLeft !== null ? (
+            <em className="nums">{close.daysLeft} days left</em>
+          ) : null}
+        </article>
+        <article className="fact">
+          <div className="fact-label">
+            <HardHat size={16} strokeWidth={1.75} />
+            Site Briefing & Contract
+          </div>
+          <strong>
+            {briefing} · {contract}
+          </strong>
+        </article>
+        <article className="fact">
+          <div className="fact-label">
+            <AlertTriangle size={16} strokeWidth={1.75} />
+            High Red Flags
+          </div>
+          <strong className="nums">{highFlags}</strong>
+          {highFlags > 0 ? <em className="flag-pill">HIGH</em> : <em style={{ color: "var(--go)" }}>None high</em>}
+        </article>
+        <article className="fact">
+          <div className="fact-label">
+            <CheckCircle2 size={16} strokeWidth={1.75} />
+            Compliance Tally
+          </div>
+          {locked ? (
+            <strong>Locked</strong>
+          ) : (
+            <div className="tally">
+              <span><i className="dot pass" />{tally.pass} Pass</span>
+              <span><i className="dot check" />{tally.check} Check</span>
+              <span><i className="dot missing" />{tally.missing} Missing</span>
+            </div>
+          )}
+        </article>
+      </section>
+
+      <nav className="jump-tabs no-print" aria-label="Report sections">
+        {JUMPS.map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            className={activeTab === item.id ? "active" : ""}
+            onClick={(event) => {
+              setActiveTab(item.id);
+              event.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+            }}
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
+
+      {locked ? (
+        <section className="card unlock-card">
+          <h2>Unlock the full tender brief</h2>
+          <p>
+            This preview shows the Go/No-Go score, AWST closing date and red-flag count. Unlock the
+            compliance matrix, page citations, returnable schedules, AI briefing notes and exports.
+          </p>
+          <div className="action-group" style={{ justifyContent: "flex-start", marginTop: 12 }}>
+            <button className="btn btn-primary" type="button" onClick={() => void checkout("single")}>
+              Unlock with A$79 Single Tender inc GST
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => void checkout("monthly")}>
+              A$99/mo Unlimited inc GST
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      <div className="report-grid">
+        <section className="card">
+          <h2>Key reasons</h2>
+          <ul className="reason-list">
+            {report.reasons.map((reason) => (
+              <li key={reason}>
+                <CheckCircle2 size={16} strokeWidth={1.75} />
+                <span>{reason}</span>
+              </li>
+            ))}
+          </ul>
+          {report.blockers.length ? (
+            <>
+              <h3 style={{ marginTop: 16 }}>Top blockers</h3>
+              <ul className="reason-list">
+                {report.blockers.map((blocker) => (
+                  <li key={blocker}>
+                    <AlertTriangle size={16} strokeWidth={1.75} />
+                    <span>{blocker}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+
+        <section className="card" id="dates">
+          <h2>Critical dates and briefings</h2>
+          <p className="cite">{report.timezoneNote}</p>
+          {report.dates.map((item) => (
+            <div key={item.id} style={{ marginBottom: 12 }}>
+              <strong>
+                {item.label}
+                {item.mandatory ? " · mandatory" : ""}
+              </strong>
+              <div className="nums">{shortDateLabel(item.value)}</div>
+              <div className="cite">
+                {item.timezone ? `${item.timezone} · ` : ""}
+                {locked ? "Page citation locked" : citeLabel(item.citation)}
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+
+      {!locked && report.briefing ? (
+        <section className="card briefing-card">
+          <h2>
+            <Sparkles size={18} strokeWidth={1.75} />
+            Estimator Briefing Notes
+          </h2>
+          <p>{report.briefing.summary}</p>
+          {report.briefing.clarificationQuestions.length ? (
+            <>
+              <h3>Tenderlink clarification questions</h3>
+              <ol>
+                {report.briefing.clarificationQuestions.map((question) => (
+                  <li key={question}>{question}</li>
+                ))}
+              </ol>
+            </>
+          ) : null}
+          {report.briefing.takeaways.length ? (
+            <>
+              <h3>Bid-strategy takeaways</h3>
+              <ul className="icon-list">
+                {report.briefing.takeaways.map((item) => (
+                  <li key={item}>
+                    <CheckCircle2 size={16} strokeWidth={1.75} />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section className="card" id="compliance" style={{ marginTop: 16 }}>
+        <div className="section-head">
+          <h2>Mandatory compliance checklist</h2>
+          {locked ? null : (
+            <div className="segmented compact" role="group" aria-label="Compliance filter">
+              <button type="button" className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>
+                All
+              </button>
+              <button
+                type="button"
+                className={filter === "attention" ? "on" : ""}
+                onClick={() => setFilter("attention")}
+              >
+                Missing & Check
+              </button>
+            </div>
+          )}
+        </div>
+        {locked ? (
+          <p className="muted">The full compliance matrix and page citations unlock with a paid analysis.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table className="matrix">
+              <thead>
+                <tr>
+                  <th>Requirement</th>
+                  <th>Status</th>
+                  <th>Detail</th>
+                  <th>Reference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleCompliance.map((item) => (
+                  <tr key={item.id}>
+                    <td data-label="Requirement">
+                      <strong>{item.requirement}</strong>
+                      <div className="cite">{item.category}</div>
+                    </td>
+                    <td data-label="Status">
+                      <span className={`status-${item.status}`}>{statusLabel(item.status)}</span>
+                    </td>
+                    <td data-label="Detail">{item.detail}</td>
+                    <td data-label="Reference" className="cite">
+                      {citeLabel(item.citation)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <div className="report-grid" style={{ marginTop: 16 }}>
+        <section className="card" id="schedules">
+          <h2>Returnable schedules tracker</h2>
+          {locked ? (
+            <p className="muted">Returnable schedules unlock with a paid analysis.</p>
+          ) : (
+            <>
+              <p className="muted nums">{progress}% complete · saved on this device</p>
+              <div className="progress">
+                <span style={{ width: `${progress}%` }} />
+              </div>
+              {report.schedules.length === 0 ? (
+                <p className="muted">No returnable schedules were clearly listed. Check the lodgement clause in the PDF.</p>
+              ) : (
+                report.schedules.map((item) => (
+                  <label key={item.id} className="schedule-item">
+                    <input type="checkbox" checked={Boolean(checked[item.id])} onChange={() => toggle(item.id)} />
+                    <span>
+                      <strong>{item.name}</strong>
+                      {item.required ? " · required" : " · if applicable"}
+                      <div className="cite">{citeLabel(item.citation)}</div>
+                    </span>
+                  </label>
+                ))
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="card" id="flags">
+          <h2>Commercial and contract red flags</h2>
+          {locked ? (
+            <p className="muted">
+              {report.redFlagCount} red flag{report.redFlagCount === 1 ? "" : "s"} found. Titles, detail and page
+              citations unlock with a paid analysis.
+            </p>
+          ) : report.redFlags.length === 0 ? (
+            <p className="muted">No standard commercial red flags were extracted. Still read the Special Conditions.</p>
+          ) : (
+            report.redFlags.map((flag) => (
+              <article key={flag.id} className={`flag-card flag-${flag.severity}`}>
+                <strong>
+                  <AlertTriangle size={16} strokeWidth={1.75} />
+                  {flag.title}
+                  {flag.severity === "high" ? <span className="flag-pill">HIGH</span> : <span className="cite">{flag.severity}</span>}
+                </strong>
+                <p>{flag.detail}</p>
+                <div className="cite">{citeLabel(flag.citation)}</div>
+              </article>
+            ))
+          )}
+        </section>
+      </div>
+
+      {!locked && needsCapabilityStatement(report) ? (
+        <section className="card anaxa-card">
+          <h2>Capability and experience evidence</h2>
+          <p>
+            This RFT asks for capability or experience material. Anaxa Capability Statements are a
+            fixed-price 5-day turnaround at $1,500–$2,000 ex GST.
+          </p>
+          <button className="btn btn-primary" type="button" onClick={copyAnaxaBrief}>
+            Enquire about a Capability Statement
+          </button>
+        </section>
+      ) : null}
+
+      {recent.length > 1 ? <RecentSwitcher recent={recent} currentId={report.id} /> : null}
+
+      <p className="cite" style={{ marginTop: 18 }}>
+        {report.disclaimer}
+      </p>
+    </div>
+  );
+}
+
+function ScoreArc({ score, verdict }: { score: number; verdict: Verdict }) {
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (Math.max(0, Math.min(100, score)) / 100) * circumference;
+  const color = verdict === "GO" ? "#059669" : verdict === "NO-GO" ? "#DC2626" : "#D97706";
+  return (
+    <svg className="score-arc" viewBox="0 0 128 128" role="img" aria-label={`Score ${score} out of 100`}>
+      <circle cx="64" cy="64" r={radius} fill="none" stroke="#E2E8F0" strokeWidth="10" />
+      <circle
+        cx="64"
+        cy="64"
+        r={radius}
+        fill="none"
+        stroke={color}
+        strokeWidth="10"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+        transform="rotate(-90 64 64)"
+      />
+      <text x="64" y="60" textAnchor="middle" fontSize="28" fontWeight="700">
+        {score}
+      </text>
+      <text x="64" y="80" textAnchor="middle" fontSize="11" fill="#475569">
+        / 100
+      </text>
+    </svg>
+  );
+}
+
+function RecentSwitcher({ recent, currentId }: { recent: RecentReport[]; currentId?: string }) {
+  return (
+    <section className="card recent-list" style={{ marginTop: 16 }}>
+      <h3>Recent analyses</h3>
+      {recent.map((item) => (
+        <a
+          key={item.id}
+          className={`recent-item ${item.id === currentId ? "on" : ""}`}
+          href="/report"
+          onClick={() => {
+            const raw = localStorage.getItem(`bidcheck-report:${item.id}`);
+            if (!raw) return;
+            sessionStorage.setItem("bidcheck-report", raw);
+            localStorage.setItem("bidcheck-report", raw);
+          }}
+        >
+          <strong className="nums">
+            {item.verdict} · {item.score}
+          </strong>
+          <span>
+            {item.principal} — {item.title}
+          </span>
+        </a>
+      ))}
+    </section>
+  );
+}
+
+function scheduleKey(id: string): string {
+  return `bidcheck-schedules:${id}`;
+}
+
+function citeLabel(citation: AnalysisReport["compliance"][number]["citation"]): string {
+  if (!citation) return "No page citation extracted";
+  const page = citation.page ? `Page ${citation.page}` : "Page unknown";
+  return citation.clause ? `${page} · ${citation.clause}` : page;
+}
+
+function statusLabel(status: ComplianceStatus): string {
+  return status.toUpperCase();
+}

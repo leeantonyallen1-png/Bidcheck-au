@@ -1,0 +1,407 @@
+import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
+import type {
+  AnalysisReport,
+  CompanyProfile,
+  ComplianceItem,
+  ComplianceStatus,
+  Verdict,
+} from "./types";
+
+export function buildReport(options: {
+  parsed: ParsedTender;
+  profile: CompanyProfile;
+  fileName: string;
+  pageCount: number;
+  source: "upload" | "sample";
+  engine: "deterministic" | "hybrid";
+  llmSummary?: string;
+  briefing?: AnalysisReport["briefing"];
+}): AnalysisReport {
+  const { parsed, profile } = options;
+  const compliance = buildCompliance(parsed, profile);
+  const { score, verdict, reasons, blockers } = scoreTender(parsed, profile, compliance);
+
+  return {
+    id: reportId(options.fileName, parsed.reference),
+    source: options.source,
+    fileName: options.fileName,
+    pageCount: options.pageCount,
+    analysedAt: new Date().toISOString(),
+    engine: options.engine,
+    analysisMode: options.engine === "hybrid" ? "ai" : "parser",
+    preview: false,
+    tenderTitle: parsed.tenderTitle,
+    principal: parsed.principal,
+    reference: parsed.reference,
+    verdict,
+    score,
+    reasons,
+    blockers,
+    dates: parsed.dates,
+    compliance,
+    schedules: parsed.schedules,
+    redFlags: parsed.redFlags,
+    redFlagCount: parsed.redFlags.length,
+    highRedFlagCount: parsed.redFlags.filter((flag) => flag.severity === "high").length,
+    briefing: options.briefing ?? null,
+    summary:
+      options.llmSummary?.trim() ||
+      defaultSummary(parsed, verdict, score, blockers),
+    timezoneNote: parsed.timezoneNote,
+    disclaimer:
+      "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
+  };
+}
+
+function reportId(fileName: string, reference: string | null): string {
+  const base = `${reference ?? "rft"}-${fileName}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return base.slice(0, 72);
+}
+
+function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): ComplianceItem[] {
+  const req = parsed.requirements;
+  const items: ComplianceItem[] = [];
+
+  if (req.abn) {
+    items.push({
+      id: "abn",
+      requirement: "ABN / ACN provided",
+      category: "Identity",
+      status: "check",
+      detail: "The RFT requires a current ABN (and ACN if a company). Confirm these are on the Respondent Information schedule.",
+      citation: req.abnCitation,
+    });
+  }
+
+  if (req.publicLiabilityMillions || req.publicLiabilityCitation) {
+    const needed = req.publicLiabilityMillions ?? 20;
+    const held = profileLiabilityMillions(profile);
+    let status: ComplianceStatus = "check";
+    let detail = `RFT asks for Public Liability of about $${needed} million.`;
+    if (held >= needed) {
+      status = "pass";
+      detail = `Your profile shows Public Liability of $${held} million, which meets the extracted $${needed} million minimum.`;
+    } else if (held > 0) {
+      status = "missing";
+      detail = `Your profile shows $${held} million Public Liability, below the extracted $${needed} million minimum.`;
+    } else {
+      status = "missing";
+      detail = `No Public Liability cover is marked on your profile. The RFT appears to require $${needed} million.`;
+    }
+    items.push({
+      id: "pl",
+      requirement: `Public Liability $${needed} million`,
+      category: "Insurance",
+      status,
+      detail,
+      citation: req.publicLiabilityCitation,
+    });
+  }
+
+  if (req.workersComp) {
+    const limit = req.workersCompMillions ? ` — not less than $${req.workersCompMillions} million` : "";
+    items.push({
+      id: "wc",
+      requirement: `Workers Compensation (WA if working in WA)${limit}`,
+      category: "Insurance",
+      status: profile.workersComp ? "pass" : "missing",
+      detail: profile.workersComp
+        ? `Workers Compensation is marked as held on your profile.${req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""}`
+        : "Workers Compensation is required and is not marked on your profile.",
+      citation: req.workersCompCitation,
+    });
+  }
+
+  if (req.professionalIndemnityMillions || req.piCitation) {
+    const needed = req.professionalIndemnityMillions;
+    items.push({
+      id: "pi",
+      requirement: needed ? `Professional Indemnity $${needed} million` : "Professional Indemnity",
+      category: "Insurance",
+      status: profile.professionalIndemnity ? "pass" : "check",
+      detail: profile.professionalIndemnity
+        ? "PI is marked as held. Confirm the limit matches the RFT if you carry any design responsibility."
+        : "PI is mentioned. Confirm whether construct-only delivery avoids the requirement, or arrange cover before award.",
+      citation: req.piCitation,
+    });
+  }
+
+  if (req.electricalLicence) {
+    const covered =
+      profile.electricalLicence || profile.tradeType === "electrical";
+    items.push({
+      id: "elec",
+      requirement: "Electrical Contractor licence (WA Building and Energy)",
+      category: "Licence",
+      status: covered ? "pass" : "check",
+      detail: covered
+        ? "Electrical licence is marked on your profile."
+        : "The RFT requires electrical licensing. If you are the civil head contractor, nominate a licensed electrical subcontractor on the relevant schedule.",
+      citation: req.electricalCitation,
+    });
+  }
+
+  if (req.plumbingLicence) {
+    items.push({
+      id: "plumb",
+      requirement: "Plumbing licence",
+      category: "Licence",
+      status: profile.plumbingLicence ? "pass" : "missing",
+      detail: profile.plumbingLicence
+        ? "Plumbing licence is marked on your profile."
+        : "A plumbing licence is mentioned and is not marked on your profile.",
+      citation: req.plumbingCitation,
+    });
+  }
+
+  if (req.licencesRequired) {
+    items.push({
+      id: "licences",
+      requirement: "Licences and business registration",
+      category: "Licence",
+      status: "check",
+      detail:
+        "The RFT asks for licences required to complete the contract and business registration. Attach current evidence with the compliance response.",
+      citation: req.licencesCitation,
+    });
+  }
+
+  if (req.builderRegistration) {
+    items.push({
+      id: "builder",
+      requirement: "Builder registration",
+      category: "Licence",
+      status: profile.builderRegistration ? "pass" : "missing",
+      detail: profile.builderRegistration
+        ? "Builder registration is marked on your profile."
+        : "Builder registration is mentioned and is not marked on your profile.",
+      citation: req.builderCitation,
+    });
+  }
+
+  if (req.iso9001) {
+    items.push({
+      id: "iso9001",
+      requirement: "ISO 9001 quality system",
+      category: "Systems",
+      status: profile.iso9001 ? "pass" : req.iso9001Required ? "missing" : "check",
+      detail: profile.iso9001
+        ? "ISO 9001 is marked on your profile."
+        : req.iso9001Required
+          ? "ISO 9001 appears mandatory and is not marked on your profile."
+          : "ISO 9001 is desirable. Absence is unlikely to make the tender non-conforming, but it may cost qualitative points.",
+      citation: req.iso9001Citation,
+    });
+  }
+
+  if (req.iso45001) {
+    items.push({
+      id: "iso45001",
+      requirement: "ISO 45001 / WHS management system",
+      category: "Systems",
+      status: profile.iso45001 ? "pass" : req.iso45001Required ? "missing" : "check",
+      detail: profile.iso45001
+        ? "ISO 45001 is marked on your profile."
+        : "A WHS system is expected. ISO 45001 is desirable on this RFT unless the clause makes it mandatory.",
+      citation: req.iso45001Citation,
+    });
+  }
+
+  if (req.qualitySystem) {
+    items.push({
+      id: "quality",
+      requirement: "Quality assurance / quality system",
+      category: "Systems",
+      status: profile.iso9001 ? "pass" : "check",
+      detail: profile.iso9001
+        ? "ISO 9001 is marked on your profile. Confirm it satisfies the RFT quality assurance requirement."
+        : "The RFT calls up quality assurance or a quality system. Confirm your QA evidence before lodgement.",
+      citation: req.qualityCitation,
+    });
+  }
+
+  if (req.siteInduction) {
+    items.push({
+      id: "induction",
+      requirement: "Principal / site safety induction",
+      category: "WHS",
+      status: "check",
+      detail: "The RFT requires project, contractor or Principal/Shire induction before work starts.",
+      citation: req.inductionCitation,
+    });
+  }
+
+  if (req.whiteCard) {
+    items.push({
+      id: "whitecard",
+      requirement: "Construction induction (White Card)",
+      category: "WHS",
+      status: "check",
+      detail: "All site workers need a current White Card. Confirm this in your WHS schedule.",
+      citation: req.whiteCardCitation,
+    });
+  }
+
+  if (req.buyLocal) {
+    items.push({
+      id: "buylocal",
+      requirement: "WA Buy Local declaration",
+      category: "WA procurement",
+      status: profile.waBased ? "pass" : "check",
+      detail: profile.waBased
+        ? "Your profile is WA-based. Complete the Buy Local declaration and keep evidence of WA content."
+        : "Buy Local applies. Interstate respondents should still lodge if eligible, but should not claim WA content they cannot evidence.",
+      citation: req.buyLocalCitation,
+    });
+  }
+
+  if (req.regionalPreference) {
+    items.push({
+      id: "regional",
+      requirement: "Regional Price Preference",
+      category: "WA procurement",
+      status: profile.regionalWa ? "pass" : "check",
+      detail: profile.regionalWa
+        ? "Regional WA is marked. Confirm you meet the Buy Local regional definition before claiming the preference."
+        : "A regional preference is mentioned. Metro and interstate tenderers should price without assuming the preference.",
+      citation: req.regionalCitation,
+    });
+  }
+
+  if (req.waMention && !profile.waBased) {
+    items.push({
+      id: "wabased",
+      requirement: "WA delivery capability",
+      category: "WA procurement",
+      status: "check",
+      detail: "This looks like a Western Australian RFT. Confirm local supervision, mobilisation and any WA licence requirements.",
+      citation: null,
+    });
+  }
+
+  return items;
+}
+
+function scoreTender(
+  parsed: ParsedTender,
+  profile: CompanyProfile,
+  compliance: ComplianceItem[],
+): { score: number; verdict: Verdict; reasons: string[]; blockers: string[] } {
+  let score = 82;
+  const reasons: string[] = [];
+  const blockers: string[] = [];
+
+  const closing = parsed.dates.find((item) => item.id === "closing");
+  const closingDate = closing ? parseAuDate(closing.value) : null;
+  if (closingDate) {
+    const days = Math.ceil((closingDate.getTime() - Date.now()) / 86_400_000);
+    if (days < 0) {
+      score -= 45;
+      blockers.push("The extracted closing date appears to have already passed.");
+    } else if (days <= 7) {
+      score -= 12;
+      reasons.push(`Only ${days} day${days === 1 ? "" : "s"} remain until the extracted close — treat this as a rush bid.`);
+    } else if (days <= 14) {
+      score -= 6;
+      reasons.push(`${days} days remain until close. Confirm estimator and subcontractor availability.`);
+    } else {
+      reasons.push(`${days} days remain until the extracted closing date.`);
+    }
+  } else {
+    score -= 4;
+    reasons.push("Closing date was not cleanly extracted. Check the cover and lodgement clause before committing bid time.");
+  }
+
+  const briefing = parsed.dates.find((item) => item.id === "briefing" && item.mandatory);
+  if (briefing) {
+    const briefingDate = parseAuDate(briefing.value);
+    if (briefingDate && briefingDate.getTime() < Date.now() - 86_400_000) {
+      score -= 28;
+      blockers.push("The mandatory briefing or site visit date appears to have passed. A non-attendee is often non-conforming.");
+    } else {
+      reasons.push("A mandatory briefing or site visit is required. Diary the attendance and keep the sign-in evidence.");
+    }
+  }
+
+  for (const item of compliance) {
+    if (item.status === "missing") {
+      score -= item.category === "Insurance" || item.category === "Licence" ? 16 : 8;
+      blockers.push(`${item.requirement}: ${item.detail}`);
+    } else if (item.status === "check") {
+      score -= 2;
+    } else {
+      score += 1;
+    }
+  }
+
+  for (const flag of parsed.redFlags) {
+    if (flag.severity === "high") score -= 5;
+    if (flag.severity === "medium") score -= 2;
+  }
+
+  if (parsed.schedules.length >= 8) {
+    reasons.push(`${parsed.schedules.length} returnable schedules were identified. Allow production time, not just pricing time.`);
+  } else if (parsed.schedules.length > 0) {
+    reasons.push(`${parsed.schedules.length} returnable schedules were identified.`);
+  }
+
+  if (profile.tradeType === "electrical" && parsed.requirements.electricalLicence) {
+    reasons.push("Your trade profile matches the electrical licensing called up in the RFT.");
+    score += 3;
+  }
+  if (profile.tradeType === "civil" || profile.tradeType === "earthmoving") {
+    reasons.push("Civil / earthmoving profile is a reasonable fit if the scope is pavement, drainage or bulk earthworks.");
+  }
+
+  const highFlags = parsed.redFlags.filter((flag) => flag.severity === "high");
+  if (highFlags.length) {
+    reasons.push(`Commercial red flags to price: ${highFlags.map((flag) => flag.title).join(", ")}.`);
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  let verdict: Verdict = "GO";
+  if (blockers.length >= 2 || (blockers.length >= 1 && score < 50) || score < 38) verdict = "NO-GO";
+  else if (blockers.length === 1 || score < 78 || compliance.some((item) => item.status === "check")) {
+    verdict = "CONDITIONAL";
+  }
+
+  if (verdict === "GO") {
+    reasons.unshift("No hard eligibility blocker was found against the company profile you entered.");
+  } else if (verdict === "CONDITIONAL") {
+    reasons.unshift("The opportunity is bid-able if the open compliance checks and commercial flags are closed before lodgement.");
+  } else {
+    reasons.unshift(
+      blockers.length
+        ? "Do not commit a full bid until the blockers below are resolved or the tender is declined."
+        : "The score is low enough that a full bid should wait until the commercial and compliance gaps are closed.",
+    );
+  }
+
+  return { score, verdict, reasons: unique(reasons).slice(0, 6), blockers: unique(blockers).slice(0, 6) };
+}
+
+function defaultSummary(
+  parsed: ParsedTender,
+  verdict: Verdict,
+  score: number,
+  blockers: string[],
+): string {
+  const close = shortClose(parsed.dates.find((item) => item.id === "closing")?.value ?? "closing date not extracted");
+  const blockerText = blockers.length ? ` Blockers: ${blockers[0]}` : "";
+  return `${parsed.principal} — ${parsed.tenderTitle}. Verdict ${verdict} at ${score}/100. ${close}.${blockerText}`;
+}
+
+function unique(values: string[]): string[] {
+  return [...new Set(values)];
+}
+
+function shortClose(value: string): string {
+  const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "");
+  const zone = /\bAWST\b/i.test(value) ? "AWST" : null;
+  const named = value.match(
+    /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
+  )?.[0]?.replace(/\s+/g, " ").trim();
+  if (named) return ["Closes", time, zone, named].filter(Boolean).join(" ");
+  return value.replace(/\s+/g, " ").trim().slice(0, 90);
+}
