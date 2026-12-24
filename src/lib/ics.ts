@@ -1,0 +1,200 @@
+import { parseAuDate } from "./parser";
+import { shortDateLabel } from "./report-facts";
+import type { AnalysisReport } from "./types";
+import type { TrackedSchedule } from "./schedule-tracker";
+
+const TZID: Record<string, string> = {
+  AWST: "Australia/Perth",
+  ACST: "Australia/Adelaide",
+  ACDT: "Australia/Adelaide",
+  AEST: "Australia/Sydney",
+  AEDT: "Australia/Sydney",
+};
+
+export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedule[]): string {
+  const stamp = utcStamp(new Date());
+  const events: string[] = [];
+  const closing = report.dates.find((item) => item.id === "closing");
+  if (closing) {
+    const event = dateEvent({
+      uid: `${report.id}-closing@bidcheck.au`,
+      stamp,
+      summary: `Tender closing · ${report.reference ?? report.tenderTitle}`,
+      description: `${shortDateLabel(closing.value)}${closing.timezone ? ` (${closing.timezone})` : ""}`,
+      value: closing.value,
+      timezone: closing.timezone ?? report.timezoneLabel,
+      alarmHours: 24,
+    });
+    if (event) events.push(event);
+  }
+
+  const briefing = report.dates.find((item) => item.id === "briefing");
+  if (briefing && !/does not intend|no tender briefing|not conducting/i.test(briefing.value)) {
+    const event = dateEvent({
+      uid: `${report.id}-briefing@bidcheck.au`,
+      stamp,
+      summary: `${briefing.mandatory ? "Mandatory" : "Optional"} site briefing · ${report.reference ?? report.tenderTitle}`,
+      description: `${shortDateLabel(briefing.value)}${briefing.timezone ? ` (${briefing.timezone})` : ""}`,
+      value: briefing.value,
+      timezone: briefing.timezone ?? report.timezoneLabel,
+      alarmHours: 12,
+    });
+    if (event) events.push(event);
+  }
+
+  const questions = report.dates.find((item) => item.id === "questions");
+  if (questions) {
+    const event = dateEvent({
+      uid: `${report.id}-questions@bidcheck.au`,
+      stamp,
+      summary: `Q&A clarification deadline · ${report.reference ?? report.tenderTitle}`,
+      description: `${shortDateLabel(questions.value)}${questions.timezone ? ` (${questions.timezone})` : ""}`,
+      value: questions.value,
+      timezone: questions.timezone ?? report.timezoneLabel,
+      alarmHours: 24,
+    });
+    if (event) events.push(event);
+  }
+
+  for (const item of schedules) {
+    if (!item.dueDate) continue;
+    const owner = item.owner.trim();
+    events.push(
+      allDayEvent({
+        uid: `${report.id}-${item.id}@bidcheck.au`,
+        stamp,
+        summary: owner ? `${item.name} · ${owner}` : item.name,
+        description: [
+          item.required ? "Required returnable" : "Returnable if applicable",
+          owner ? `Owner: ${owner}` : "Owner not assigned",
+          `Due: ${item.dueDate}`,
+        ].join("\n"),
+        date: item.dueDate,
+      }),
+    );
+  }
+
+  return foldIcs(
+    [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//BidCheck AU//Tender Calendar//EN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      ...events,
+      "END:VCALENDAR",
+      "",
+    ].join("\r\n"),
+  );
+}
+
+function foldIcs(content: string): string {
+  return content
+    .split("\r\n")
+    .map((line) => {
+      if (line.length <= 75) return line;
+      const parts = [line.slice(0, 75)];
+      let rest = line.slice(75);
+      while (rest.length) {
+        parts.push(` ${rest.slice(0, 74)}`);
+        rest = rest.slice(74);
+      }
+      return parts.join("\r\n");
+    })
+    .join("\r\n");
+}
+
+export function downloadTenderIcs(report: AnalysisReport, schedules: TrackedSchedule[]): void {
+  const blob = new Blob([buildTenderIcs(report, schedules)], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const slug = (report.reference ?? "rft").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "rft";
+  link.href = url;
+  link.download = `bidcheck-${slug}.ics`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function dateEvent(options: {
+  uid: string;
+  stamp: string;
+  summary: string;
+  description: string;
+  value: string;
+  timezone: string | null;
+  alarmHours: number;
+}): string | null {
+  const date = parseAuDate(options.value);
+  if (!date) return null;
+  const time = parseClock(options.value);
+  const zone = zoneId(options.timezone);
+  const start = time
+    ? `${zone ? `DTSTART;TZID=${zone}` : "DTSTART"}:${compactDate(date)}T${pad(time.hours)}${pad(time.minutes)}00`
+    : `DTSTART;VALUE=DATE:${compactDate(date)}`;
+  const lines = [
+    "BEGIN:VEVENT",
+    `UID:${options.uid}`,
+    `DTSTAMP:${options.stamp}`,
+    start,
+    `SUMMARY:${escapeIcs(options.summary)}`,
+    `DESCRIPTION:${escapeIcs(options.description)}`,
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:${escapeIcs(options.summary)}`,
+    `TRIGGER:-PT${options.alarmHours}H`,
+    "END:VALARM",
+    "END:VEVENT",
+  ];
+  return lines.join("\r\n");
+}
+
+function allDayEvent(options: {
+  uid: string;
+  stamp: string;
+  summary: string;
+  description: string;
+  date: string;
+}): string {
+  const compact = options.date.replace(/-/g, "");
+  return [
+    "BEGIN:VEVENT",
+    `UID:${options.uid}`,
+    `DTSTAMP:${options.stamp}`,
+    `DTSTART;VALUE=DATE:${compact}`,
+    `SUMMARY:${escapeIcs(options.summary)}`,
+    `DESCRIPTION:${escapeIcs(options.description)}`,
+    "END:VEVENT",
+  ].join("\r\n");
+}
+
+function parseClock(value: string): { hours: number; minutes: number } | null {
+  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (!match) return null;
+  let hours = Number(match[1]);
+  const minutes = Number(match[2] ?? "0");
+  const meridiem = match[3].toLowerCase();
+  if (meridiem === "pm" && hours < 12) hours += 12;
+  if (meridiem === "am" && hours === 12) hours = 0;
+  return { hours, minutes };
+}
+
+function zoneId(label: string | null | undefined): string | null {
+  const zone = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
+  return zone ? TZID[zone] ?? null : null;
+}
+
+function compactDate(date: Date): string {
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
+}
+
+function utcStamp(date: Date): string {
+  return `${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}${pad(date.getUTCDate())}T${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`;
+}
+
+function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function escapeIcs(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+}

@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight,
   Check,
   Clock3,
   FileUp,
@@ -265,9 +264,12 @@ export function HomeApp() {
         <div className="wrap hero-grid">
           <div className="hero-copy">
             <p className="eyebrow">WA & Australian tender intelligence</p>
-            <h1>Know in minutes whether the RFT is worth the bid.</h1>
+            <h1>Check a WA tender before you price it.</h1>
             <p className="lead">
-              Upload a WA or Australian RFT PDF and get a Go/No-Go brief before the bid meeting.
+              Upload the RFT pack and get a Go/No-Go brief: hard blockers, compliance gaps, returnables and commercial risks.
+            </p>
+            <p className="price-privacy-strip hero-strip">
+              Free sample & upload preview · A$79 single tender or A$99/mo inc GST · PDFs processed in memory & never stored
             </p>
             <ul className="trust-list">
               <li>
@@ -429,20 +431,15 @@ export function HomeApp() {
 
             <div className="workspace-actions">
               <button className="btn btn-primary" type="button" onClick={() => void runUpload()} disabled={busy}>
-                {files.length ? (
-                  <>
-                    Analyse tender pack <ArrowRight size={16} strokeWidth={1.75} />
-                  </>
-                ) : (
-                  <>
-                    <UploadCloud size={16} strokeWidth={1.75} /> Upload RFT PDFs
-                  </>
-                )}
+                {files.length ? "Check my tender →" : "Check my tender"}
               </button>
               <button className="btn btn-secondary" type="button" onClick={() => void runSample()} disabled={busy}>
-                Try Sample WA Council RFT
+                Try free sample
               </button>
             </div>
+            <p className="price-privacy-strip">
+              Free sample & upload preview · A$79 single tender or A$99/mo inc GST · PDFs processed in memory & never stored
+            </p>
             {busy ? (
               <div className="loading" role="status">
                 <span className="spinner" aria-hidden="true" />

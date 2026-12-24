@@ -533,6 +533,21 @@ a.brand-by:hover {
   width: 100%;
 }
 
+.price-privacy-strip {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.hero-strip {
+  display: none;
+}
+
 .section {
   padding: 42px 0;
 }
@@ -1006,11 +1021,79 @@ table.matrix td {
   min-height: 44px;
 }
 
-.schedule-item input {
+.schedule-item > input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin-top: 2px;
   flex: 0 0 auto;
+}
+
+.schedule-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.schedule-fields,
+.schedule-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.schedule-fields input,
+.schedule-add input {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 10px;
+  background: white;
+  min-width: min(100%, 160px);
+  flex: 1 1 140px;
+}
+
+.decision-brief {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.decision-card h2 {
+  margin-top: 0;
+}
+
+.decision-ok,
+.decision-alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 650;
+}
+
+.decision-ok {
+  color: var(--go);
+}
+
+.decision-alert {
+  color: var(--nogo);
+}
+
+.ok-card {
+  border-color: #bbf7d0;
+  background: var(--go-bg);
+}
+
+.alert-card {
+  border-color: #fecaca;
+  background: var(--nogo-bg);
+}
+
+.next-actions {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
 }
 
 .flag-card {
@@ -1196,8 +1279,13 @@ table.matrix td {
   .cards-3,
   .price-grid,
   .report-grid,
-  .report-hero {
+  .report-hero,
+  .decision-brief {
     grid-template-columns: 1fr;
+  }
+
+  .hero-strip {
+    display: block;
   }
 
   .report-hero {

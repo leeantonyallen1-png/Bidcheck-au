@@ -1,7 +1,8 @@
 import { formatCitation } from "./report-facts";
+import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
-export function complianceCsv(report: AnalysisReport): string {
+export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule[] = []): string {
   const multiFile = (report.fileNames?.length ?? 0) > 1;
   const header = [
     "Requirement",
@@ -43,10 +44,22 @@ export function complianceCsv(report: AnalysisReport): string {
     ]),
   ];
   const lines = [header, ...rows].map((row) => row.map(csvCell).join(","));
+  const scheduleHeader = ["Returnable", "Required", "Done", "Owner", "Due date", "Reference", "Note"];
+  const scheduleRows = schedules.map((item) => [
+    item.name,
+    item.required ? "Required" : "If applicable",
+    item.done ? "Yes" : "No",
+    item.owner,
+    item.dueDate,
+    formatCitation(item.citation, multiFile),
+    note,
+  ]);
+  const scheduleLines = [scheduleHeader, ...scheduleRows].map((row) => row.map(csvCell).join(","));
+  const body = [...lines, "", "Returnable schedules", ...scheduleLines].join("\r\n");
   if (note) {
-    return [`"${note}"`, ...lines].join("\r\n");
+    return [`"${note}"`, body].join("\r\n");
   }
-  return lines.join("\r\n");
+  return body;
 }
 
 function csvCell(value: string): string {
@@ -54,8 +67,8 @@ function csvCell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
-export function downloadCsv(report: AnalysisReport): void {
-  const blob = new Blob(["\uFEFF" + complianceCsv(report)], { type: "text/csv;charset=utf-8" });
+export function downloadCsv(report: AnalysisReport, schedules: TrackedSchedule[] = []): void {
+  const blob = new Blob(["\uFEFF" + complianceCsv(report, schedules)], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   CalendarDays,
+  CalendarPlus,
   CheckCircle2,
   Copy,
   Download,
@@ -15,8 +16,10 @@ import {
 } from "lucide-react";
 import { downloadCsv } from "@/lib/csv";
 import { downloadExecutivePdf } from "@/lib/executive-pdf";
+import { downloadTenderIcs } from "@/lib/ics";
 import { loadCurrentReport, loadRecentReports, persistReport, type RecentReport } from "@/lib/profile-storage";
 import {
+  bidDecisionBrief,
   bidMeetingSummary,
   briefingStatus,
   closingFacts,
@@ -27,6 +30,13 @@ import {
   needsCapabilityStatement,
   shortDateLabel,
 } from "@/lib/report-facts";
+import {
+  emptyTrackState,
+  loadScheduleTracker,
+  saveScheduleTracker,
+  trackedSchedules,
+  type ScheduleTracker,
+} from "@/lib/schedule-tracker";
 import {
   FICTIONAL_SAMPLE_LABEL,
   FINDING_CLASS_LABEL,
@@ -46,7 +56,8 @@ const JUMPS = [
 
 export function ReportApp() {
   const [report, setReport] = useState<AnalysisReport | null>(null);
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [tracker, setTracker] = useState<ScheduleTracker>({ states: {}, custom: [] });
+  const [customName, setCustomName] = useState("");
   const [filter, setFilter] = useState<"all" | "attention">("all");
   const [copied, setCopied] = useState<string | null>(null);
   const [recent, setRecent] = useState<RecentReport[]>([]);
@@ -59,15 +70,16 @@ export function ReportApp() {
     if (!parsed) return;
     setReport(parsed);
     persistReport(parsed);
-    const stored = localStorage.getItem(scheduleKey(parsed.id));
-    if (stored) setChecked(JSON.parse(stored) as Record<string, boolean>);
+    setTracker(loadScheduleTracker(parsed.id));
   }, []);
 
+  const schedules = useMemo(() => (report ? trackedSchedules(report, tracker) : []), [report, tracker]);
+
   const progress = useMemo(() => {
-    if (!report?.schedules.length) return 0;
-    const done = report.schedules.filter((item) => checked[item.id]).length;
-    return Math.round((done / report.schedules.length) * 100);
-  }, [checked, report]);
+    if (!schedules.length) return 0;
+    const done = schedules.filter((item) => item.done).length;
+    return Math.round((done / schedules.length) * 100);
+  }, [schedules]);
 
   const visibleCompliance = useMemo(() => {
     if (!report) return [];
@@ -75,13 +87,34 @@ export function ReportApp() {
     return report.compliance.filter((item) => item.status === "missing" || item.status === "check");
   }, [filter, report]);
 
-  function toggle(id: string) {
+  function persistTracker(next: ScheduleTracker) {
     if (!report) return;
-    setChecked((current) => {
-      const next = { ...current, [id]: !current[id] };
-      localStorage.setItem(scheduleKey(report.id), JSON.stringify(next));
-      return next;
+    setTracker(next);
+    saveScheduleTracker(report.id, next);
+  }
+
+  function updateSchedule(id: string, patch: Partial<{ done: boolean; owner: string; dueDate: string }>) {
+    const current = tracker.states[id] ?? emptyTrackState();
+    persistTracker({
+      ...tracker,
+      states: { ...tracker.states, [id]: { ...current, ...patch } },
     });
+  }
+
+  function addCustomReturnable() {
+    const name = customName.trim();
+    if (!report || name.length < 3) return;
+    const id = `custom-${Date.now()}`;
+    persistTracker({
+      states: { ...tracker.states, [id]: emptyTrackState() },
+      custom: [...tracker.custom, { id, name, required: true, citation: null }],
+    });
+    setCustomName("");
+  }
+
+  function exportCalendar() {
+    if (!report || report.preview) return;
+    downloadTenderIcs(report, schedules);
   }
 
   async function copySummary() {
@@ -94,7 +127,7 @@ export function ReportApp() {
     if (!report || report.preview) return;
     setExporting(true);
     try {
-      await downloadExecutivePdf(report);
+      await downloadExecutivePdf(report, schedules);
     } finally {
       setExporting(false);
     }
@@ -149,9 +182,13 @@ export function ReportApp() {
               <Download size={16} strokeWidth={1.75} />
               {exporting ? "Preparing PDF…" : "Download Executive Brief (.pdf)"}
             </button>
-            <button className="btn btn-secondary" type="button" onClick={() => downloadCsv(report)}>
+            <button className="btn btn-secondary" type="button" onClick={() => downloadCsv(report, schedules)}>
               <FileText size={16} strokeWidth={1.75} />
               Export CSV
+            </button>
+            <button className="btn btn-line" type="button" onClick={exportCalendar}>
+              <CalendarPlus size={16} strokeWidth={1.75} />
+              Export Calendar (.ics)
             </button>
             <button className="btn btn-secondary" type="button" onClick={() => void copySummary()}>
               <Copy size={16} strokeWidth={1.75} />
@@ -264,6 +301,8 @@ export function ReportApp() {
           )}
         </article>
       </section>
+
+      <BidDecisionBrief report={report} />
 
       <nav className="jump-tabs no-print" aria-label="Report sections">
         {JUMPS.map((item) => (
@@ -438,7 +477,15 @@ export function ReportApp() {
 
       <div className="report-grid" style={{ marginTop: 16 }}>
         <section className="card" id="schedules">
-          <h2>Returnable schedules tracker</h2>
+          <div className="section-head">
+            <h2>Returnable schedules tracker</h2>
+            {locked ? null : (
+              <button className="btn btn-line" type="button" onClick={exportCalendar}>
+                <CalendarPlus size={16} strokeWidth={1.75} />
+                Export Calendar (.ics)
+              </button>
+            )}
+          </div>
           {locked ? (
             <p className="muted">Returnable schedules unlock with a paid analysis.</p>
           ) : (
@@ -447,20 +494,50 @@ export function ReportApp() {
               <div className="progress">
                 <span style={{ width: `${progress}%` }} />
               </div>
-              {report.schedules.length === 0 ? (
+              {schedules.length === 0 ? (
                 <p className="muted">No returnable schedules were clearly listed. Check the lodgement clause in the PDF.</p>
               ) : (
-                report.schedules.map((item) => (
-                  <label key={item.id} className="schedule-item">
-                    <input type="checkbox" checked={Boolean(checked[item.id])} onChange={() => toggle(item.id)} />
-                    <span>
+                schedules.map((item) => (
+                  <div key={item.id} className="schedule-item">
+                    <input
+                      type="checkbox"
+                      checked={item.done}
+                      onChange={() => updateSchedule(item.id, { done: !item.done })}
+                      aria-label={`Mark ${item.name} done`}
+                    />
+                    <div className="schedule-body">
                       <strong>{item.name}</strong>
                       {item.required ? " · required" : " · if applicable"}
-                      <div className="cite">{citeLabel(item.citation, report)}</div>
-                    </span>
-                  </label>
+                      {item.custom ? " · custom" : ""}
+                      <div className="cite">{item.citation ? citeLabel(item.citation, report) : "Added on this device"}</div>
+                      <div className="schedule-fields">
+                        <input
+                          type="text"
+                          value={item.owner}
+                          placeholder="Assign owner"
+                          onChange={(event) => updateSchedule(item.id, { owner: event.target.value })}
+                        />
+                        <input
+                          type="date"
+                          value={item.dueDate}
+                          onChange={(event) => updateSchedule(item.id, { dueDate: event.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
                 ))
               )}
+              <div className="schedule-add">
+                <input
+                  type="text"
+                  value={customName}
+                  placeholder="Add custom returnable"
+                  onChange={(event) => setCustomName(event.target.value)}
+                />
+                <button className="btn btn-secondary" type="button" onClick={addCustomReturnable}>
+                  Add custom returnable
+                </button>
+              </div>
             </>
           )}
         </section>
@@ -530,6 +607,57 @@ export function ReportApp() {
   );
 }
 
+function BidDecisionBrief({ report }: { report: AnalysisReport }) {
+  const brief = bidDecisionBrief(report);
+  return (
+    <section className="decision-brief" aria-label="Bid Decision Brief">
+      <article className={`card decision-card ${brief.canBidOk ? "ok-card" : "alert-card"}`}>
+        <h2>Can we bid?</h2>
+        {brief.canBidOk ? (
+          <p className="decision-ok">
+            <CheckCircle2 size={16} strokeWidth={1.75} />
+            No hard submission blockers found
+          </p>
+        ) : (
+          <>
+            <p className="decision-alert">
+              <AlertTriangle size={16} strokeWidth={1.75} />
+              Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid.
+            </p>
+            <ul className="reason-list">
+              {brief.hardBlockers.map((blocker) => (
+                <li key={blocker}>
+                  <AlertTriangle size={16} strokeWidth={1.75} />
+                  <span>{blocker}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </article>
+      <article className="card decision-card">
+        <h2>Should we bid?</h2>
+        <ul className="icon-list">
+          {brief.shouldBid.map((line) => (
+            <li key={line}>
+              <CheckCircle2 size={16} strokeWidth={1.75} />
+              <span>{line}</span>
+            </li>
+          ))}
+        </ul>
+      </article>
+      <article className="card decision-card">
+        <h2>What do we do next?</h2>
+        <ol className="next-actions">
+          {brief.nextActions.map((action) => (
+            <li key={action}>{action}</li>
+          ))}
+        </ol>
+      </article>
+    </section>
+  );
+}
+
 function ScoreArc({ score, verdict }: { score: number; verdict: Verdict }) {
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
@@ -586,10 +714,6 @@ function RecentSwitcher({ recent, currentId }: { recent: RecentReport[]; current
       ))}
     </section>
   );
-}
-
-function scheduleKey(id: string): string {
-  return `bidcheck-schedules:${id}`;
 }
 
 function citeLabel(

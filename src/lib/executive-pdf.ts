@@ -9,6 +9,7 @@ import {
   formatCitation,
   highRedFlagCount,
 } from "./report-facts";
+import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
 const NAVY = rgb(15 / 255, 23 / 255, 42 / 255);
@@ -17,8 +18,8 @@ const OCHRE = rgb(0.769, 0.518, 0.165);
 const INK = rgb(0.102, 0.09, 0.078);
 const MUTED = rgb(0.36, 0.337, 0.306);
 
-export async function downloadExecutivePdf(report: AnalysisReport): Promise<void> {
-  const bytes = await buildExecutivePdf(report);
+export async function downloadExecutivePdf(report: AnalysisReport, schedules: TrackedSchedule[] = []): Promise<void> {
+  const bytes = await buildExecutivePdf(report, schedules);
   const blob = new Blob([Uint8Array.from(bytes)], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -30,7 +31,7 @@ export async function downloadExecutivePdf(report: AnalysisReport): Promise<void
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export async function buildExecutivePdf(report: AnalysisReport): Promise<Uint8Array> {
+export async function buildExecutivePdf(report: AnalysisReport, schedules: TrackedSchedule[] = []): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -119,10 +120,19 @@ export async function buildExecutivePdf(report: AnalysisReport): Promise<Uint8Ar
     });
 
     writer.section("Returnable schedules");
-    if (!report.schedules.length) writer.paragraph("No returnable schedules were clearly listed.");
-    report.schedules.forEach((item) => {
-      writer.paragraph(`${item.required ? "Required" : "If applicable"}  ·  ${item.name}`);
-      writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
+    const tracked = schedules.length
+      ? schedules
+      : report.schedules.map((item) => ({ ...item, done: false, owner: "", dueDate: "" }));
+    if (!tracked.length) writer.paragraph("No returnable schedules were clearly listed.");
+    tracked.forEach((item) => {
+      writer.paragraph(
+        `${item.done ? "Done" : "Open"}  ·  ${item.required ? "Required" : "If applicable"}  ·  ${item.name}`,
+      );
+      writer.muted(
+        `Owner: ${item.owner.trim() || "Unassigned"}  ·  Due: ${item.dueDate || "Not set"}  ·  ${formatCitation(item.citation, multiFile)}${
+          item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""
+        }`,
+      );
     });
 
     writer.section("Commercial red flags");

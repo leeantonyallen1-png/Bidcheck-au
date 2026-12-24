@@ -99,13 +99,72 @@ export function highRedFlagCount(report: AnalysisReport): number {
 }
 
 export function needsCapabilityStatement(report: AnalysisReport): boolean {
-  const haystack = [
-    ...report.compliance.map((item) => `${item.requirement} ${item.detail} ${item.category}`),
-    ...report.schedules.map((item) => item.name),
-    ...report.reasons,
-    report.summary,
-  ].join(" ");
-  return /capabilit|experience|referee|similar project|company profile/i.test(haystack);
+  const scheduleGap = report.schedules.some((item) =>
+    /capabilit|experience|referee|similar project|company profile|relevant experience/i.test(item.name),
+  );
+  const evidenceGap = report.compliance.some(
+    (item) =>
+      (item.status === "check" || item.status === "missing") &&
+      /capabilit|experience|referee|company profile|relevant experience/i.test(`${item.requirement} ${item.detail}`),
+  );
+  return scheduleGap || evidenceGap;
+}
+
+export type BidDecisionBrief = {
+  canBidOk: boolean;
+  hardBlockers: string[];
+  shouldBid: string[];
+  nextActions: string[];
+};
+
+export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
+  const hardBlockers = report.hardBlockers ?? [];
+  const highFlags = highRedFlagCount(report);
+  const preAward = report.compliance.filter((item) => item.findingClass === "pre_award" && item.status !== "pass");
+  const openChecks = report.compliance.filter((item) => item.status === "check" || item.status === "missing");
+  const briefing = report.dates.find((item) => item.id === "briefing");
+  const questions = report.dates.find((item) => item.id === "questions");
+  const nextActions: string[] = [];
+
+  if (hardBlockers.length) {
+    nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
+  }
+  if (report.missingDocuments) {
+    nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
+  }
+  if (briefing?.mandatory) {
+    nextActions.push(
+      `Diary the mandatory site briefing: ${shortDateLabel(briefing.value)}${briefing.timezone ? ` · ${briefing.timezone}` : ""}.`,
+    );
+  }
+  if (questions) {
+    nextActions.push(
+      `Submit Tenderlink clarification questions before the Q&A cutoff: ${shortDateLabel(questions.value)}${
+        questions.timezone ? ` · ${questions.timezone}` : ""
+      }.`,
+    );
+  }
+  if (openChecks.length) {
+    nextActions.push(`Close ${openChecks.length} open CHECK/MISSING compliance item${openChecks.length === 1 ? "" : "s"}, starting with ${openChecks[0].requirement}.`);
+  }
+  if (report.schedules.length) {
+    nextActions.push(`Assign owners and due dates for the ${report.schedules.length} returnable schedules.`);
+  }
+  if (!nextActions.length) {
+    nextActions.push("Verify the closing time, lodgement instructions and returnables against the original RFT.");
+  }
+
+  return {
+    canBidOk: hardBlockers.length === 0,
+    hardBlockers,
+    shouldBid: [
+      `${report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict} at ${report.score}/100`,
+      `${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`,
+      `${preAward.length} pre-award gap${preAward.length === 1 ? "" : "s"} to close before award`,
+      `Contract form: ${contractForm(report)}`,
+    ],
+    nextActions: nextActions.slice(0, 3),
+  };
 }
 
 export function bidMeetingSummary(report: AnalysisReport): string {
