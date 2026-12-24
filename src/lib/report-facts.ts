@@ -33,7 +33,7 @@ export function closingFacts(report: AnalysisReport): ClosingFacts {
   return {
     label: closing?.label ?? "Tender closing",
     value,
-    timezone: closing?.timezone ?? "AWST",
+    timezone: closing?.timezone ?? report.timezoneLabel ?? "Unstated — verify local tender timezone",
     daysLeft,
     closed: daysLeft !== null && daysLeft < 0,
   };
@@ -41,16 +41,27 @@ export function closingFacts(report: AnalysisReport): ClosingFacts {
 
 export function shortDateLabel(value: string): string {
   const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "");
-  const zone = /\bAWST\b/i.test(value) ? "AWST" : /\bAEST\b/i.test(value) ? "AEST" : null;
+  const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;
   const named = value.match(
     /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
   )?.[0]?.replace(/\s+/g, " ").trim();
   if (named) return [time, zone, named].filter(Boolean).join(" · ");
   const slash = value.match(/\b\d{1,2}[\/.]\d{1,2}[\/.]20\d{2}\b/)?.[0];
   if (slash) return [time, zone, slash].filter(Boolean).join(" · ");
-  const clean = value.replace(/\s+/g, " ").trim();
-  if (clean.length <= 88) return clean;
-  return `${clean.slice(0, 88).replace(/\s+\S*$/, "")}…`;
+  return value.replace(/\s+/g, " ").trim();
+}
+
+export function formatCitation(
+  citation: AnalysisReport["compliance"][number]["citation"],
+  multiFile = false,
+): string {
+  if (!citation) return "No page citation extracted";
+  const page = citation.page
+    ? multiFile && citation.fileName
+      ? `${citation.fileName} · p. ${citation.page}`
+      : `Page ${citation.page}`
+    : "Page unknown";
+  return citation.clause ? `${page} · ${citation.clause}` : page;
 }
 
 export function briefingStatus(report: AnalysisReport): string {
@@ -104,7 +115,9 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     "BidCheck AU — Bid meeting summary",
     `${report.principal} · ${report.tenderTitle}`,
     report.reference ? `Reference: ${report.reference}` : null,
-    `Verdict: ${report.verdict} · ${report.score}/100`,
+    report.hardBlockerOverride
+      ? `Verdict: NO-GO (Hard Blocker Override) · ${report.score}/100`
+      : `Verdict: ${report.verdict} · ${report.score}/100`,
     `Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}${
       close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
     }`,

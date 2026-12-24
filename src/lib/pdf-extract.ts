@@ -20,7 +20,7 @@ export function assertPdfBytes(bytes: Uint8Array): void {
   }
 }
 
-export async function extractPdfPages(bytes: Uint8Array): Promise<PageText[]> {
+export async function extractPdfPages(bytes: Uint8Array, fileName?: string): Promise<PageText[]> {
   assertPdfBytes(bytes);
   const pdf = await getDocumentProxy(bytes);
   if (pdf.numPages > MAX_PAGES) {
@@ -32,6 +32,7 @@ export async function extractPdfPages(bytes: Uint8Array): Promise<PageText[]> {
   const pages = extracted.text.map((text, index) => ({
     page: index + 1,
     text: normalisePageText(text),
+    fileName,
   }));
   const usable = pages.reduce((sum, page) => sum + page.text.replace(/\s+/g, "").length, 0);
   if (usable < 80) {

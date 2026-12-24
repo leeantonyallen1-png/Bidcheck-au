@@ -21,7 +21,7 @@ export function loadProfile(): CompanyProfile {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULT_PROFILE;
-    return { ...DEFAULT_PROFILE, ...(JSON.parse(raw) as CompanyProfile) };
+    return normalizeProfile(JSON.parse(raw) as Record<string, unknown>);
   } catch {
     return DEFAULT_PROFILE;
   }
@@ -29,6 +29,32 @@ export function loadProfile(): CompanyProfile {
 
 export function saveProfile(profile: CompanyProfile): void {
   localStorage.setItem(KEY, JSON.stringify(profile));
+}
+
+export function normalizeProfile(input: Record<string, unknown> | Partial<CompanyProfile>): CompanyProfile {
+  const raw = input as Record<string, unknown>;
+  const merged: CompanyProfile = { ...DEFAULT_PROFILE };
+  if (typeof raw.tradeType === "string") merged.tradeType = raw.tradeType as CompanyProfile["tradeType"];
+  if (typeof raw.waBased === "boolean") merged.waBased = raw.waBased;
+  if (typeof raw.regionalWa === "boolean") merged.regionalWa = raw.regionalWa;
+  if (raw.publicLiability === "none" || raw.publicLiability === "10m" || raw.publicLiability === "20m") {
+    merged.publicLiability = raw.publicLiability;
+  }
+  const pi = raw.professionalIndemnity;
+  if (pi === true) merged.professionalIndemnity = "5m";
+  else if (pi === false || pi == null) merged.professionalIndemnity = DEFAULT_PROFILE.professionalIndemnity;
+  else if (pi === "none" || pi === "2m" || pi === "5m" || pi === "10m") merged.professionalIndemnity = pi;
+  for (const key of [
+    "workersComp",
+    "iso9001",
+    "iso45001",
+    "electricalLicence",
+    "plumbingLicence",
+    "builderRegistration",
+  ] as const) {
+    if (typeof raw[key] === "boolean") merged[key] = raw[key];
+  }
+  return merged;
 }
 
 export function persistReport(report: AnalysisReport): void {
@@ -93,11 +119,23 @@ export function normalizeReport(report: AnalysisReport): AnalysisReport {
     highRedFlagCount:
       report.highRedFlagCount ?? report.redFlags?.filter((flag) => flag.severity === "high").length ?? 0,
     briefing: report.briefing ?? null,
-    compliance: report.compliance ?? [],
+    compliance: (report.compliance ?? []).map((item) => ({
+      ...item,
+      findingClass: item.findingClass ?? "desirable",
+    })),
     schedules: report.schedules ?? [],
-    redFlags: report.redFlags ?? [],
+    redFlags: (report.redFlags ?? []).map((flag) => ({
+      ...flag,
+      findingClass: flag.findingClass ?? "commercial",
+    })),
     dates: report.dates ?? [],
     reasons: report.reasons ?? [],
     blockers: report.blockers ?? [],
+    hardBlockers: report.hardBlockers ?? report.blockers ?? [],
+    hardBlockerOverride: Boolean(report.hardBlockerOverride),
+    fictionalSample: Boolean(report.fictionalSample ?? report.source === "sample"),
+    fileNames: report.fileNames?.length ? report.fileNames : report.fileName ? [report.fileName] : [],
+    timezoneLabel: report.timezoneLabel ?? report.timezoneNote ?? "Unstated — verify local tender timezone",
+    missingDocuments: report.missingDocuments ?? null,
   };
 }

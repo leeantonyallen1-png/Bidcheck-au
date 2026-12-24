@@ -22,11 +22,19 @@ import {
   closingFacts,
   complianceTally,
   contractForm,
+  formatCitation,
   highRedFlagCount,
   needsCapabilityStatement,
   shortDateLabel,
 } from "@/lib/report-facts";
-import type { AnalysisReport, ComplianceStatus, Verdict } from "@/lib/types";
+import {
+  FICTIONAL_SAMPLE_LABEL,
+  FINDING_CLASS_LABEL,
+  type AnalysisReport,
+  type ComplianceStatus,
+  type FindingClass,
+  type Verdict,
+} from "@/lib/types";
 
 const JUMPS = [
   { id: "summary", label: "Summary" },
@@ -154,10 +162,48 @@ export function ReportApp() {
       </div>
       {copied ? <div className="ok">{copied}</div> : null}
 
+      {report.fictionalSample || report.source === "sample" ? (
+        <div className="sample-banner" role="status">
+          {FICTIONAL_SAMPLE_LABEL}
+        </div>
+      ) : null}
+
+      {report.hardBlockerOverride && report.hardBlockers?.length ? (
+        <section className="card hard-blocker-banner" role="alert">
+          <h2>NO-GO (Hard Blocker Override)</h2>
+          <p>A fatal lodgement gate is open. This tender cannot be treated as CONDITIONAL or GO until every Hard Submission Blocker is resolved.</p>
+          <ul className="reason-list">
+            {report.hardBlockers.map((blocker) => (
+              <li key={blocker}>
+                <AlertTriangle size={16} strokeWidth={1.75} />
+                <span>{blocker}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {report.missingDocuments ? (
+        <section className="card missing-docs-card" role="status">
+          <h2>{report.missingDocuments.title}</h2>
+          <p>{report.missingDocuments.detail}</p>
+          <ul className="icon-list">
+            {report.missingDocuments.references.map((reference) => (
+              <li key={reference}>
+                <AlertTriangle size={16} strokeWidth={1.75} />
+                <span>{reference}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section className="report-hero" id="summary">
         <ScoreArc score={report.score} verdict={report.verdict} />
         <div>
-          <span className={`badge ${report.verdict}`}>{report.verdict}</span>
+          <span className={`badge ${report.verdict}`}>
+            {report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict}
+          </span>
           <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
           <p className="meta-row">
             <span>{report.principal}</span>
@@ -176,7 +222,7 @@ export function ReportApp() {
         <article className="fact">
           <div className="fact-label">
             <CalendarDays size={16} strokeWidth={1.75} />
-            AWST Closing
+            {close.timezone || report.timezoneLabel || "Closing"}
           </div>
           <strong>{close.value}</strong>
           {close.closed ? (
@@ -281,6 +327,7 @@ export function ReportApp() {
 
         <section className="card" id="dates">
           <h2>Critical dates and briefings</h2>
+          <p className="cite">{report.timezoneLabel || report.timezoneNote}</p>
           <p className="cite">{report.timezoneNote}</p>
           {report.dates.map((item) => (
             <div key={item.id} style={{ marginBottom: 12 }}>
@@ -291,7 +338,8 @@ export function ReportApp() {
               <div className="nums">{shortDateLabel(item.value)}</div>
               <div className="cite">
                 {item.timezone ? `${item.timezone} · ` : ""}
-                {locked ? "Page citation locked" : citeLabel(item.citation)}
+                {item.calendarNote ? `${item.calendarNote} · ` : ""}
+                {locked ? "Page citation locked" : citeLabel(item.citation, report)}
               </div>
             </div>
           ))}
@@ -357,6 +405,7 @@ export function ReportApp() {
               <thead>
                 <tr>
                   <th>Requirement</th>
+                  <th>Class</th>
                   <th>Status</th>
                   <th>Detail</th>
                   <th>Reference</th>
@@ -369,12 +418,15 @@ export function ReportApp() {
                       <strong>{item.requirement}</strong>
                       <div className="cite">{item.category}</div>
                     </td>
+                    <td data-label="Class">
+                      <span className={`finding-badge ${item.findingClass}`}>{findingLabel(item.findingClass)}</span>
+                    </td>
                     <td data-label="Status">
                       <span className={`status-${item.status}`}>{statusLabel(item.status)}</span>
                     </td>
                     <td data-label="Detail">{item.detail}</td>
                     <td data-label="Reference" className="cite">
-                      {citeLabel(item.citation)}
+                      {citeLabel(item.citation, report)}
                     </td>
                   </tr>
                 ))}
@@ -404,7 +456,7 @@ export function ReportApp() {
                     <span>
                       <strong>{item.name}</strong>
                       {item.required ? " · required" : " · if applicable"}
-                      <div className="cite">{citeLabel(item.citation)}</div>
+                      <div className="cite">{citeLabel(item.citation, report)}</div>
                     </span>
                   </label>
                 ))
@@ -429,9 +481,12 @@ export function ReportApp() {
                   <AlertTriangle size={16} strokeWidth={1.75} />
                   {flag.title}
                   {flag.severity === "high" ? <span className="flag-pill">HIGH</span> : <span className="cite">{flag.severity}</span>}
+                  <span className={`finding-badge ${flag.findingClass ?? "commercial"}`}>
+                    {findingLabel(flag.findingClass ?? "commercial")}
+                  </span>
                 </strong>
                 <p>{flag.detail}</p>
-                <div className="cite">{citeLabel(flag.citation)}</div>
+                <div className="cite">{citeLabel(flag.citation, report)}</div>
               </article>
             ))
           )}
@@ -537,12 +592,17 @@ function scheduleKey(id: string): string {
   return `bidcheck-schedules:${id}`;
 }
 
-function citeLabel(citation: AnalysisReport["compliance"][number]["citation"]): string {
-  if (!citation) return "No page citation extracted";
-  const page = citation.page ? `Page ${citation.page}` : "Page unknown";
-  return citation.clause ? `${page} · ${citation.clause}` : page;
+function citeLabel(
+  citation: AnalysisReport["compliance"][number]["citation"],
+  report: AnalysisReport,
+): string {
+  return formatCitation(citation, (report.fileNames?.length ?? 0) > 1);
 }
 
 function statusLabel(status: ComplianceStatus): string {
   return status.toUpperCase();
+}
+
+function findingLabel(findingClass: FindingClass): string {
+  return FINDING_CLASS_LABEL[findingClass] ?? findingClass;
 }

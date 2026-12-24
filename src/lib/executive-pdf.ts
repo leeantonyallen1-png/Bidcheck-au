@@ -6,9 +6,10 @@ import {
   closingFacts,
   complianceTally,
   contractForm,
+  formatCitation,
   highRedFlagCount,
 } from "./report-facts";
-import type { AnalysisReport } from "./types";
+import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
 const NAVY = rgb(15 / 255, 23 / 255, 42 / 255);
 const AMBER = rgb(234 / 255, 88 / 255, 12 / 255);
@@ -33,19 +34,35 @@ export async function buildExecutivePdf(report: AnalysisReport): Promise<Uint8Ar
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const writer = new PdfWriter(pdf, font, bold);
+  const writer = new PdfWriter(pdf, font, bold, Boolean(report.fictionalSample || report.source === "sample"));
+  const multiFile = (report.fileNames?.length ?? 0) > 1;
 
   writer.banner();
+  if (report.fictionalSample || report.source === "sample") {
+    writer.sampleBanner(FICTIONAL_SAMPLE_LABEL);
+  }
   writer.heading(report.tenderTitle);
   writer.muted(
     `${report.principal}${report.reference ? `  ·  ${report.reference}` : ""}  ·  ${report.fileName}  ·  ${report.pageCount} pages`,
   );
   writer.gap(8);
-  writer.line(`Verdict: ${report.verdict}     Score: ${report.score}/100     Analysis: ${report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA parser"}`);
+  writer.line(
+    `${report.hardBlockerOverride ? "Verdict: NO-GO (Hard Blocker Override)" : `Verdict: ${report.verdict}`}     Score: ${report.score}/100     Analysis: ${report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA parser"}`,
+  );
+  if (report.hardBlockers?.length) {
+    writer.muted("Hard submission blockers");
+    report.hardBlockers.forEach((blocker) => writer.paragraph(`• ${blocker}`));
+  }
+  if (report.missingDocuments) {
+    writer.section(report.missingDocuments.title);
+    writer.paragraph(report.missingDocuments.detail);
+    report.missingDocuments.references.forEach((reference) => writer.paragraph(`• ${reference}`));
+  }
 
   const close = closingFacts(report);
   writer.section("Key facts");
   writer.line(`Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}`);
+  writer.line(`Timezone: ${report.timezoneLabel || report.timezoneNote}`);
   writer.line(
     close.closed
       ? "Status: CLOSED"
@@ -89,23 +106,32 @@ export async function buildExecutivePdf(report: AnalysisReport): Promise<Uint8Ar
     writer.section("Critical dates");
     report.dates.forEach((item) => {
       writer.paragraph(`${item.label}: ${item.value}${item.timezone ? ` (${item.timezone})` : ""}`);
+      if (item.calendarNote) writer.muted(item.calendarNote);
+      writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });
 
     writer.section("Compliance summary");
     report.compliance.forEach((item) => {
-      writer.paragraph(`${item.status.toUpperCase()}  ·  ${item.requirement} — ${item.detail}`);
+      writer.paragraph(
+        `${item.status.toUpperCase()}  ·  ${FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass}  ·  ${item.requirement} — ${item.detail}`,
+      );
+      writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });
 
     writer.section("Returnable schedules");
     if (!report.schedules.length) writer.paragraph("No returnable schedules were clearly listed.");
     report.schedules.forEach((item) => {
       writer.paragraph(`${item.required ? "Required" : "If applicable"}  ·  ${item.name}`);
+      writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });
 
     writer.section("Commercial red flags");
     if (!report.redFlags.length) writer.paragraph("No standard commercial red flags were extracted.");
     report.redFlags.forEach((flag) => {
-      writer.paragraph(`${flag.severity.toUpperCase()}  ·  ${flag.title} — ${flag.detail}`);
+      writer.paragraph(
+        `${flag.severity.toUpperCase()}  ·  ${FINDING_CLASS_LABEL[flag.findingClass] ?? "Commercial Risk"}  ·  ${flag.title} — ${flag.detail}`,
+      );
+      writer.muted(`${formatCitation(flag.citation, multiFile)}${flag.citation?.excerpt ? ` — ${flag.citation.excerpt}` : ""}`);
     });
   }
 
@@ -127,6 +153,7 @@ class PdfWriter {
     private readonly pdf: PDFDocument,
     private readonly font: PDFFont,
     private readonly bold: PDFFont,
+    private readonly fictionalSample = false,
   ) {
     this.page = pdf.addPage([this.width, this.height]);
     this.y = this.height - this.margin;
@@ -135,6 +162,7 @@ class PdfWriter {
   banner() {
     this.page.drawRectangle({ x: 0, y: this.height - 54, width: this.width, height: 54, color: rgb(1, 1, 1) });
     this.page.drawRectangle({ x: 0, y: this.height - 56, width: this.width, height: 2, color: AMBER });
+    if (this.fictionalSample) this.drawSampleWatermark();
     const markScale = 0.145;
     this.drawMark(this.margin - 112 * markScale, this.height - 13 + 253 * markScale, markScale);
     const titleX = this.margin + 40;
@@ -151,6 +179,30 @@ class PdfWriter {
       color: MUTED,
     });
     this.y = this.height - 76;
+  }
+
+  sampleBanner(text: string) {
+    this.ensure(22);
+    this.page.drawRectangle({
+      x: this.margin,
+      y: this.y - 6,
+      width: this.width - this.margin * 2,
+      height: 20,
+      color: rgb(1, 0.95, 0.8),
+    });
+    this.page.drawText(text, { x: this.margin + 8, y: this.y, size: 8, font: this.bold, color: AMBER });
+    this.y -= 24;
+  }
+
+  private drawSampleWatermark() {
+    this.page.drawText(FICTIONAL_SAMPLE_LABEL, {
+      x: 70,
+      y: 400,
+      size: 11,
+      font: this.bold,
+      color: rgb(0.85, 0.55, 0.2),
+      opacity: 0.18,
+    });
   }
 
   private drawMark(x: number, y: number, scale: number) {
@@ -205,7 +257,7 @@ class PdfWriter {
   private ensure(needed: number) {
     if (this.y - needed > this.margin) return;
     this.page = this.pdf.addPage([this.width, this.height]);
-    this.y = this.height - this.margin;
+    this.banner();
   }
 }
 
@@ -213,13 +265,29 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   const words = text.replace(/\s+/g, " ").trim().split(" ");
   const lines: string[] = [];
   let current = "";
+  const pushWord = (word: string) => {
+    if (font.widthOfTextAtSize(word, size) <= maxWidth) {
+      current = word;
+      return;
+    }
+    let chunk = "";
+    for (const char of word) {
+      const next = chunk + char;
+      if (font.widthOfTextAtSize(next, size) <= maxWidth) chunk = next;
+      else {
+        if (chunk) lines.push(chunk);
+        chunk = char;
+      }
+    }
+    current = chunk;
+  };
   for (const word of words) {
     const next = current ? `${current} ${word}` : word;
     if (font.widthOfTextAtSize(next, size) <= maxWidth) {
       current = next;
     } else {
       if (current) lines.push(current);
-      current = word;
+      pushWord(word);
     }
   }
   if (current) lines.push(current);

@@ -22,11 +22,13 @@ export type ParsedTender = {
   principal: string;
   reference: string | null;
   timezone: string;
+  timezoneLabel: string;
   timezoneNote: string;
   dates: DateItem[];
   requirements: ExtractedRequirements;
   schedules: ScheduleItem[];
   redFlags: RedFlag[];
+  workersCompLegacyAct: boolean;
 };
 
 export type ExtractedRequirements = {
@@ -64,6 +66,8 @@ export type ExtractedRequirements = {
   whiteCard: boolean;
   whiteCardCitation: Citation | null;
   waMention: boolean;
+  workersCompLegacyAct: boolean;
+  piRequiredForLodgement: boolean;
 };
 
 const MONTHS: Record<string, number> = {
@@ -83,35 +87,111 @@ const MONTHS: Record<string, number> = {
 
 const PLACEHOLDER_PRINCIPAL = /^(?:the\s+)?(?:principal|contractor|tenderer|superintendent|shire of principal|city of principal)$/i;
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+export type DetectedTimezone = {
+  zone: string | null;
+  label: string;
+  note: string;
+  waTender: boolean;
+};
+
 export function parseTender(pages: PageText[]): ParsedTender {
   const text = fullText(pages);
-  const timezone = detectTimezone(text);
-  const timezoneNote =
-    timezone === "AWST"
-      ? "Times are treated as Australian Western Standard Time (AWST, UTC+8) unless the RFT states otherwise."
-      : timezone === "AEST"
-        ? "Times are treated as Australian Eastern Standard Time (AEST, UTC+10) unless the RFT states otherwise. Confirm daylight saving if the close falls in summer."
-        : "Confirm the closing timezone in the RFT. WA tenders are usually AWST; east-coast tenders are usually AEST/AEDT.";
+  const detected = detectTimezone(text);
+  const requirements = extractRequirements(pages, text);
 
   return {
     tenderTitle: extractTitle(pages, text),
     principal: extractPrincipal(pages, text),
     reference: extractReference(text),
-    timezone,
-    timezoneNote,
-    dates: extractDates(pages, timezone),
-    requirements: extractRequirements(pages, text),
+    timezone: detected.zone ?? detected.label,
+    timezoneLabel: detected.label,
+    timezoneNote: detected.note,
+    dates: extractDates(pages, detected.label),
+    requirements,
     schedules: extractSchedules(pages),
     redFlags: extractRedFlags(pages, text),
+    workersCompLegacyAct: requirements.workersCompLegacyAct,
   };
 }
 
-function detectTimezone(text: string): string {
-  if (/\bAWST\b|Western Standard Time|UTC\+8/i.test(text)) return "AWST";
-  if (/\bAEST\b|\bAEDT\b|Eastern Standard Time/i.test(text)) return "AEST";
-  if (/Western Australia|\bWA\b|Perth/i.test(text)) return "AWST";
-  if (/New South Wales|Victoria|Queensland|\bNSW\b|\bVIC\b|\bQLD\b/i.test(text)) return "AEST";
-  return "local time as stated";
+export function detectTimezone(text: string): DetectedTimezone {
+  const waTender = /Western Australia|\bWA\b|Perth/i.test(text);
+  const explicit = text.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/);
+  if (explicit?.[1]) {
+    const zone = explicit[1].toUpperCase();
+    return {
+      zone,
+      label: `${zone} (detected)`,
+      note: `Timezone stated in the RFT: ${zone} (detected). Confirm any daylight-saving change if the close falls near a clock change.`,
+      waTender,
+    };
+  }
+  if (/Western Standard Time|UTC\+8/i.test(text)) {
+    return {
+      zone: "AWST",
+      label: "AWST (detected)",
+      note: "Timezone stated in the RFT: AWST (detected).",
+      waTender: true,
+    };
+  }
+  if (/Central Standard Time|UTC\+9:30/i.test(text)) {
+    return {
+      zone: "ACST",
+      label: "ACST (detected)",
+      note: "Timezone stated in the RFT: ACST (detected). Confirm ACDT if the close falls in daylight saving.",
+      waTender,
+    };
+  }
+  if (/Eastern Standard Time|UTC\+10/i.test(text)) {
+    return {
+      zone: "AEST",
+      label: "AEST (detected)",
+      note: "Timezone stated in the RFT: AEST (detected). Confirm AEDT if the close falls in daylight saving.",
+      waTender,
+    };
+  }
+
+  const stateCue = detectStateCue(text);
+  if (stateCue) {
+    return {
+      zone: stateCue.zone,
+      label: `${stateCue.zone} (detected)`,
+      note: `No clock abbreviation was printed. ${stateCue.zone} (detected) from the ${stateCue.state} cue in the RFT. Confirm the closing timezone on the lodgement clause.`,
+      waTender: stateCue.state === "WA" || waTender,
+    };
+  }
+
+  if (waTender) {
+    return {
+      zone: "AWST",
+      label: "AWST assumed — verify",
+      note: "No timezone was stated. AWST assumed — verify, because the RFT appears to be a Western Australian tender.",
+      waTender: true,
+    };
+  }
+
+  return {
+    zone: null,
+    label: "Unstated — verify local tender timezone",
+    note: "Unstated — verify local tender timezone. The RFT did not state AWST, ACST, ACDT, AEST or AEDT, and no clear state cue was found.",
+    waTender: false,
+  };
+}
+
+function detectStateCue(text: string): { state: string; zone: string } | null {
+  const cues: Array<{ state: string; zone: string; pattern: RegExp }> = [
+    { state: "WA", zone: "AWST", pattern: /Western Australia|\bWA\b|Perth/i },
+    { state: "SA", zone: "ACST", pattern: /South Australia|\bSA\b|Adelaide/i },
+    { state: "NT", zone: "ACST", pattern: /Northern Territory|\bNT\b|Darwin/i },
+    { state: "QLD", zone: "AEST", pattern: /Queensland|\bQLD\b|Brisbane/i },
+    { state: "NSW", zone: "AEST", pattern: /New South Wales|\bNSW\b|Sydney/i },
+    { state: "VIC", zone: "AEST", pattern: /\bVictoria\b|\bVIC\b|Melbourne/i },
+    { state: "TAS", zone: "AEST", pattern: /Tasmania|\bTAS\b|Hobart/i },
+    { state: "ACT", zone: "AEST", pattern: /Australian Capital Territory|\bACT\b|Canberra/i },
+  ];
+  return cues.find((cue) => cue.pattern.test(text)) ?? null;
 }
 
 function extractTitle(pages: PageText[], text: string): string {
@@ -249,9 +329,10 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     value: closing
       ? tidyDateValue(closing.excerpt)
       : "Closing date not clearly extracted — check the RFT cover and lodgement clause.",
-    timezone: closing && /\bAWST\b/i.test(closing.excerpt) ? "AWST" : timezone,
+    timezone: dateTimezone(closing?.excerpt, timezone),
     mandatory: true,
     citation: closing,
+    calendarNote: closing ? calendarNoteFor(closing.excerpt) : null,
   });
 
   const briefing = findCitation(pages, [
@@ -273,10 +354,11 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
         : mandatory
           ? "Mandatory briefing / site visit"
           : "Briefing / site visit",
-      value: tidyDateValue(briefing.excerpt),
-      timezone: /\bAWST\b/i.test(briefing.excerpt) ? "AWST" : timezone,
+      value: applyCalendarCorrection(tidyDateValue(briefing.excerpt)),
+      timezone: dateTimezone(briefing.excerpt, timezone),
       mandatory,
       citation: briefing,
+      calendarNote: calendarNoteFor(briefing.excerpt),
     });
   }
 
@@ -292,10 +374,11 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     items.push({
       id: "questions",
       label: "Q&A / clarification deadline",
-      value: tidyDateValue(questions.excerpt),
-      timezone,
+      value: applyCalendarCorrection(tidyDateValue(questions.excerpt)),
+      timezone: dateTimezone(questions.excerpt, timezone),
       mandatory: false,
       citation: questions,
+      calendarNote: calendarNoteFor(questions.excerpt),
     });
   }
 
@@ -311,10 +394,11 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     items.push({
       id: "term",
       label: "Contract term",
-      value: tidyDateValue(term.excerpt),
+      value: applyCalendarCorrection(tidyDateValue(term.excerpt)),
       timezone: null,
       mandatory: false,
       citation: term,
+      calendarNote: calendarNoteFor(term.excerpt),
     });
   }
 
@@ -335,7 +419,36 @@ function findBestDateCitation(pages: PageText[], patterns: RegExp[]): Citation |
 }
 
 function tidyDateValue(excerpt: string): string {
-  return excerpt.replace(/\s+/g, " ").trim();
+  return applyCalendarCorrection(excerpt.replace(/\s+/g, " ").trim());
+}
+
+function dateTimezone(excerpt: string | undefined, fallback: string): string {
+  const stated = excerpt?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1];
+  return stated ? `${stated.toUpperCase()} (detected)` : fallback;
+}
+
+export function calendarNoteFor(value: string): string | null {
+  const parsed = parseAuDate(value);
+  if (!parsed) return null;
+  const stated = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i)?.[1];
+  if (!stated) return null;
+  const actual = WEEKDAYS[parsed.getDay()];
+  const day = parsed.getDate();
+  const month = parsed.toLocaleString("en-AU", { month: "short" });
+  const year = parsed.getFullYear();
+  if (stated.toLowerCase() === actual.toLowerCase()) {
+    return `Calendar check: ${day} ${month} ${year} is a ${actual}`;
+  }
+  return `Calendar check: ${day} ${month} ${year} is a ${actual}`;
+}
+
+export function applyCalendarCorrection(value: string): string {
+  const parsed = parseAuDate(value);
+  const stated = value.match(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/i);
+  if (!parsed || !stated) return value;
+  const actual = WEEKDAYS[parsed.getDay()];
+  if (stated[1].toLowerCase() === actual.toLowerCase()) return value;
+  return value.replace(stated[0], actual);
 }
 
 export function parseAuDate(value: string): Date | null {
@@ -429,6 +542,8 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     whiteCard: Boolean(whiteCardCitation),
     whiteCardCitation,
     waMention: /Western Australia|\bWA\b|AWST/i.test(text),
+    workersCompLegacyAct: /Workers['’]?\s+Compensation and Injury Management Act 1981/i.test(text),
+    piRequiredForLodgement: piRequiredAtLodgement(sentenceFor(operative, /professional indemnity/i), text),
   };
 }
 
@@ -455,7 +570,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
   const operative = operativePages(pages);
   let nextScheduleId = 1;
 
-  const add = (name: string, page: number, excerpt: string, required = true) => {
+  const add = (name: string, page: number, excerpt: string, required = true, fileName?: string) => {
     const cleaned = name
       .replace(/\s+/g, " ")
       .replace(/[.…]+$/g, "")
@@ -485,7 +600,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
       id: `sch-${nextScheduleId++}`,
       name: cleaned,
       required,
-      citation: { page, clause: null, excerpt },
+      citation: { page, clause: null, excerpt, fileName: fileName ?? null },
     });
   };
 
@@ -493,12 +608,12 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     const numbered = /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Schedule\s+(\d+)\s*[–\-:]\s*([^\n]{3,80})/gi;
     let match: RegExpExecArray | null;
     while ((match = numbered.exec(page.text))) {
-      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim());
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
     }
 
     const lettered = /(?:^|\n)\s*[•\-]?\s*Schedule\s+([A-Z])\s*[—\-:]\s*([^\n]{3,80})/gi;
     while ((match = lettered.exec(page.text))) {
-      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim());
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
     }
   }
 
@@ -524,7 +639,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     for (const item of namedReturnables) {
       if (!item.pattern.test(page.text)) continue;
       if (!returnableContext && !/complete and return|part\s+\d/i.test(page.text)) continue;
-      add(item.name, page.page, item.name);
+      add(item.name, page.page, item.name, true, page.fileName);
     }
   }
 
@@ -543,6 +658,13 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
   return [...found.values()].slice(0, 30);
 }
 
+function piRequiredAtLodgement(sentence: string | null, text: string): boolean {
+  if (/pi is not required|not required for construct-only|construct-only delivery with no design/i.test(text)) {
+    return false;
+  }
+  return isMandatoryRequirement(sentence);
+}
+
 function isMandatoryRequirement(sentence: string | null): boolean {
   if (!sentence) return false;
   if (/desirable|preferred|advantage|considered in/i.test(sentence)) return false;
@@ -559,6 +681,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "ld",
       title: "Liquidated damages",
       severity: "high",
+      findingClass: "commercial",
       detail: ld.excerpt,
       citation: ld,
     });
@@ -577,6 +700,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "retention",
       title: "Security, retention or bank guarantee",
       severity: "medium",
+      findingClass: "commercial",
       detail: retention.excerpt,
       citation: retention,
     });
@@ -588,6 +712,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "as4000",
       title: "AS 4000 contract form",
       severity: /special conditions|amended/i.test(text) ? "medium" : "low",
+      findingClass: "commercial",
       detail: as4000.excerpt,
       citation: as4000,
     });
@@ -603,6 +728,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "as2124",
       title: "AS 2124 contract form",
       severity: "medium",
+      findingClass: "commercial",
       detail: as2124.excerpt,
       citation: as2124,
     });
@@ -615,6 +741,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "special",
       title: "Special Conditions of Contract",
       severity: "medium",
+      findingClass: "commercial",
       detail: "Read the Principal's amendments carefully. Special conditions often shift delay, latent condition and indemnity risk onto the contractor.",
       citation: special,
     });
@@ -629,6 +756,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "indemnity",
       title: "Indemnity wording",
       severity: /not capped|unlimited indemnity|hold harmless/i.test(indemnity.excerpt) ? "high" : "medium",
+      findingClass: "commercial",
       detail: indemnity.excerpt,
       citation: indemnity,
     });
@@ -644,6 +772,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "programme",
       title: "Tight programme or turnaround",
       severity: "medium",
+      findingClass: "commercial",
       detail: tight.excerpt,
       citation: tight,
     });
@@ -655,6 +784,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       id: "sop",
       title: "Security of Payment timing",
       severity: "low",
+      findingClass: "commercial",
       detail: sop.excerpt,
       citation: sop,
     });
@@ -667,7 +797,7 @@ function findHeadingCitation(pages: PageText[], heading: RegExp): Citation | nul
   for (const page of pages) {
     const line = page.text.split("\n").map((item) => item.trim()).find((item) => heading.test(item));
     if (!line) continue;
-    return { page: page.page, clause: null, excerpt: line };
+    return { page: page.page, clause: null, excerpt: line, fileName: page.fileName ?? null };
   }
   return null;
 }
@@ -676,7 +806,9 @@ function findWorkersCompCitation(pages: PageText[]): Citation | null {
   const hits = findAllCitations(pages, /workers(?:'|’)?\s+compensation/i);
   const withLimit = hits.find((hit) => /\$\s?\d|\d+\s*million/i.test(hit.pageText.slice(hit.index, hit.index + 280)));
   const chosen = withLimit ?? hits.find((hit) => /must|required|shall|schedule/i.test(hit.excerpt)) ?? hits[0];
-  return chosen ? { page: chosen.page, clause: chosen.clause, excerpt: chosen.excerpt } : null;
+  return chosen
+    ? { page: chosen.page, clause: chosen.clause, excerpt: chosen.excerpt, fileName: chosen.fileName ?? null }
+    : null;
 }
 
 function extractWorkersCompMillions(pages: PageText[]): number | null {
@@ -696,7 +828,7 @@ function firstActiveCitation(pages: PageText[], patterns: RegExp[]): Citation | 
     for (const hit of hits) {
       const window = annexureWindow(hit.pageText, hit.index);
       if (isInactiveAnnexureValue(window)) continue;
-      return { page: hit.page, clause: hit.clause, excerpt: window || hit.excerpt };
+      return { page: hit.page, clause: hit.clause, excerpt: window || hit.excerpt, fileName: hit.fileName ?? null };
     }
   }
   return null;

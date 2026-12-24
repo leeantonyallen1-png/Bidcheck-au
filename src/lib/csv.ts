@@ -1,17 +1,52 @@
-import type { AnalysisReport } from "./types";
+import { formatCitation } from "./report-facts";
+import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
 export function complianceCsv(report: AnalysisReport): string {
-  const header = ["Requirement", "Category", "Status", "Detail", "Page", "Clause", "Excerpt"];
-  const rows = report.compliance.map((item) => [
-    item.requirement,
-    item.category,
-    item.status.toUpperCase(),
-    item.detail,
-    item.citation?.page?.toString() ?? "",
-    item.citation?.clause ?? "",
-    item.citation?.excerpt ?? "",
-  ]);
-  return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+  const multiFile = (report.fileNames?.length ?? 0) > 1;
+  const header = [
+    "Requirement",
+    "Category",
+    "Finding class",
+    "Status",
+    "Detail",
+    "Page",
+    "Clause",
+    "Excerpt",
+    "Source file",
+    "Note",
+  ];
+  const note = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
+  const rows = [
+    ...report.compliance.map((item) => [
+      item.requirement,
+      item.category,
+      FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
+      item.status.toUpperCase(),
+      item.detail,
+      formatCitation(item.citation, multiFile),
+      item.citation?.clause ?? "",
+      item.citation?.excerpt ?? "",
+      item.citation?.fileName ?? report.fileName,
+      note,
+    ]),
+    ...report.redFlags.map((flag) => [
+      flag.title,
+      "Commercial",
+      FINDING_CLASS_LABEL[flag.findingClass] ?? "Commercial Risk",
+      flag.severity.toUpperCase(),
+      flag.detail,
+      formatCitation(flag.citation, multiFile),
+      flag.citation?.clause ?? "",
+      flag.citation?.excerpt ?? "",
+      flag.citation?.fileName ?? report.fileName,
+      note,
+    ]),
+  ];
+  const lines = [header, ...rows].map((row) => row.map(csvCell).join(","));
+  if (note) {
+    return [`"${note}"`, ...lines].join("\r\n");
+  }
+  return lines.join("\r\n");
 }
 
 function csvCell(value: string): string {

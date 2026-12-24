@@ -9,12 +9,14 @@ export type TradeType =
 
 export type InsuranceLevel = "none" | "10m" | "20m";
 
+export type PiLevel = "none" | "2m" | "5m" | "10m";
+
 export type CompanyProfile = {
   tradeType: TradeType;
   waBased: boolean;
   regionalWa: boolean;
   publicLiability: InsuranceLevel;
-  professionalIndemnity: boolean;
+  professionalIndemnity: PiLevel;
   workersComp: boolean;
   iso9001: boolean;
   iso45001: boolean;
@@ -25,12 +27,15 @@ export type CompanyProfile = {
 
 export type ComplianceStatus = "pass" | "check" | "missing";
 
+export type FindingClass = "hard_blocker" | "pre_award" | "desirable" | "commercial";
+
 export type Verdict = "GO" | "CONDITIONAL" | "NO-GO";
 
 export type Citation = {
   page: number | null;
   clause: string | null;
   excerpt: string;
+  fileName?: string | null;
 };
 
 export type DateItem = {
@@ -40,12 +45,14 @@ export type DateItem = {
   timezone: string | null;
   mandatory: boolean;
   citation: Citation | null;
+  calendarNote?: string | null;
 };
 
 export type ComplianceItem = {
   id: string;
   requirement: string;
   category: string;
+  findingClass: FindingClass;
   status: ComplianceStatus;
   detail: string;
   citation: Citation | null;
@@ -62,6 +69,7 @@ export type RedFlag = {
   id: string;
   title: string;
   severity: "high" | "medium" | "low";
+  findingClass: FindingClass;
   detail: string;
   citation: Citation | null;
 };
@@ -72,15 +80,23 @@ export type EstimatorBriefing = {
   takeaways: string[];
 };
 
+export type MissingDocumentWarning = {
+  title: string;
+  detail: string;
+  references: string[];
+};
+
 export type AnalysisReport = {
   id: string;
   source: "upload" | "sample";
   fileName: string;
+  fileNames: string[];
   pageCount: number;
   analysedAt: string;
   engine: "deterministic" | "hybrid";
   analysisMode: "ai" | "parser";
   preview: boolean;
+  fictionalSample: boolean;
   tenderTitle: string;
   principal: string;
   reference: string | null;
@@ -88,6 +104,8 @@ export type AnalysisReport = {
   score: number;
   reasons: string[];
   blockers: string[];
+  hardBlockers: string[];
+  hardBlockerOverride: boolean;
   dates: DateItem[];
   compliance: ComplianceItem[];
   schedules: ScheduleItem[];
@@ -97,12 +115,15 @@ export type AnalysisReport = {
   summary: string;
   briefing: EstimatorBriefing | null;
   timezoneNote: string;
+  timezoneLabel: string;
+  missingDocuments: MissingDocumentWarning | null;
   disclaimer: string;
 };
 
 export type PageText = {
   page: number;
   text: string;
+  fileName?: string;
 };
 
 export const DEFAULT_PROFILE: CompanyProfile = {
@@ -110,7 +131,7 @@ export const DEFAULT_PROFILE: CompanyProfile = {
   waBased: true,
   regionalWa: false,
   publicLiability: "20m",
-  professionalIndemnity: false,
+  professionalIndemnity: "none",
   workersComp: true,
   iso9001: false,
   iso45001: false,
@@ -118,3 +139,12 @@ export const DEFAULT_PROFILE: CompanyProfile = {
   plumbingLicence: false,
   builderRegistration: false,
 };
+
+export const FINDING_CLASS_LABEL: Record<FindingClass, string> = {
+  hard_blocker: "Hard Submission Blocker",
+  pre_award: "Pre-Award Gap",
+  desirable: "Desirable / Qualitative",
+  commercial: "Commercial Risk",
+};
+
+export const FICTIONAL_SAMPLE_LABEL = "FICTIONAL SAMPLE TENDER — FOR DEMONSTRATION ONLY";

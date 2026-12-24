@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { analysePdfBytes, analyseSample, sanitizeProfile, toPreviewReport } from "@/lib/analyse";
+import { analysePdfPack, analyseSample, sanitizeProfile, toPreviewReport } from "@/lib/analyse";
 import {
   beginSingleConsume,
   billingMode,
@@ -19,6 +19,7 @@ export const runtime = "nodejs";
 export const maxDuration = 90;
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_FILES = 5;
 
 export async function POST(request: Request) {
   try {
@@ -61,18 +62,27 @@ export async function POST(request: Request) {
 
     try {
       const form = await request.formData();
-      const file = form.get("file");
-      if (!(file instanceof File)) {
+      const files = collectPdfFiles(form);
+      if (!files.length) {
         return NextResponse.json({ error: "Choose an RFT PDF to analyse." }, { status: 400 });
       }
-      if (file.size > MAX_BYTES) {
-        return NextResponse.json({ error: "PDFs must be 25 MB or smaller." }, { status: 413 });
+      if (files.length > MAX_FILES) {
+        return NextResponse.json({ error: "Upload up to 5 PDFs in one tender pack." }, { status: 400 });
+      }
+      const combined = files.reduce((sum, file) => sum + file.size, 0);
+      if (combined > MAX_BYTES) {
+        return NextResponse.json({ error: "The tender pack must be 25 MB or smaller in total." }, { status: 413 });
       }
       const profile = parseProfileField(form.get("profile"));
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const fullReport = await analysePdfBytes({
-        bytes,
-        fileName: safeFileName(file.name),
+      const pack = [];
+      for (const file of files) {
+        pack.push({
+          bytes: new Uint8Array(await file.arrayBuffer()),
+          fileName: safeFileName(file.name),
+        });
+      }
+      const fullReport = await analysePdfPack({
+        files: pack,
         profile,
         source: "upload",
         includeLlm: unlocked,
@@ -102,6 +112,15 @@ export async function POST(request: Request) {
         : "The PDF could not be analysed. Try a text-based RFT under 25 MB.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
+}
+
+function collectPdfFiles(form: FormData): File[] {
+  const collected = [...form.getAll("files"), ...form.getAll("file")].filter((value): value is File => value instanceof File);
+  const unique: File[] = [];
+  for (const file of collected) {
+    if (!unique.some((existing) => existing.name === file.name && existing.size === file.size)) unique.push(file);
+  }
+  return unique;
 }
 
 function parseProfileField(value: FormDataEntryValue | null): Partial<CompanyProfile> {

@@ -50,7 +50,7 @@ export const SAMPLE_PAGES: SamplePage[] = [
       { kind: "bullet", text: "Issue of Request for Tender: Monday 8 February 2027" },
       {
         kind: "bullet",
-        text: "Mandatory tender briefing and site inspection: 10:00 am AWST, Wednesday 18 February 2027, Harbourview Depot, 14 Port Road, Wattlebank WA 6168. Attendance is mandatory. A tender from a Respondent who did not attend the mandatory briefing will be set aside as non-conforming.",
+        text: "Mandatory tender briefing and site inspection: 10:00 am AWST, Thursday 18 February 2027, Harbourview Depot, 14 Port Road, Wattlebank WA 6168. Attendance is mandatory. A tender from a Respondent who did not attend the mandatory briefing will be set aside as non-conforming.",
       },
       {
         kind: "bullet",
@@ -134,7 +134,7 @@ export const SAMPLE_PAGES: SamplePage[] = [
       },
       {
         kind: "para",
-        text: "Clause 4.2 Workers Compensation. The Respondent must hold Workers Compensation insurance as required by the Workers Compensation and Injury Management Act 1981 (WA), covering all workers engaged on the Works.",
+        text: "Clause 4.2 Workers Compensation. The Respondent must hold Workers Compensation insurance as required by the Workers' Compensation and Injury Management Act 2023 (WA), covering all workers engaged on the Works.",
       },
       {
         kind: "para",

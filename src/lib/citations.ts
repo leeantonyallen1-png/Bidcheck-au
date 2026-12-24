@@ -69,6 +69,7 @@ export function findCitation(
         page: page.page,
         clause: hinted?.[0] ?? clauseNear(page.text, match.index),
         excerpt: paragraphAround(page.text, match.index),
+        fileName: page.fileName ?? null,
       };
     }
   }
@@ -92,6 +93,7 @@ export function findAllCitations(
         page: page.page,
         clause: clauseNear(page.text, index),
         excerpt: paragraphAround(page.text, index),
+        fileName: page.fileName ?? null,
         index,
         pageText: page.text,
       });
@@ -109,7 +111,7 @@ export function fullText(pages: PageText[]): string {
   return pages.map((page) => page.text).join("\n");
 }
 
-export function paragraphAround(text: string, index: number, max = 320): string {
+export function paragraphAround(text: string, index: number, max = 2400): string {
   let start = text.lastIndexOf("\n", index);
   start = start >= 0 ? start + 1 : 0;
   let end = index;

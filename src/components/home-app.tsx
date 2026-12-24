@@ -18,7 +18,13 @@ import {
   saveProfile,
   type RecentReport,
 } from "@/lib/profile-storage";
-import { DEFAULT_PROFILE, type CompanyProfile, type InsuranceLevel, type TradeType } from "@/lib/types";
+import {
+  DEFAULT_PROFILE,
+  type CompanyProfile,
+  type InsuranceLevel,
+  type PiLevel,
+  type TradeType,
+} from "@/lib/types";
 
 const TRADES: { id: TradeType; label: string }[] = [
   { id: "civil", label: "Civil" },
@@ -34,6 +40,16 @@ const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
   { id: "10m", label: "$10M" },
   { id: "20m", label: "$20M" },
 ];
+
+const PI_OPTIONS: { id: PiLevel; label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "2m", label: "$2M" },
+  { id: "5m", label: "$5M" },
+  { id: "10m", label: "$10M+" },
+];
+
+const MAX_PACK_FILES = 5;
+const MAX_PACK_BYTES = 25 * 1024 * 1024;
 
 const LOADING_STEPS = [
   "Extracting PDF pages",
@@ -52,7 +68,7 @@ export function HomeApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [profile, setProfile] = useState<CompanyProfile>(DEFAULT_PROFILE);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
@@ -84,9 +100,10 @@ export function HomeApp() {
   }, [busy]);
 
   const fileLabel = useMemo(() => {
-    if (!file) return "Drop an RFT PDF here, or choose a file";
-    return `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MB`;
-  }, [file]);
+    if (!files.length) return "Drop tender PDFs here, or choose files";
+    if (files.length === 1) return `${files[0].name} · ${formatSize(files[0].size)}`;
+    return `${files.length} PDFs selected · ${formatSize(files.reduce((sum, file) => sum + file.size, 0))}`;
+  }, [files]);
 
   function update<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
     setProfile((current) => {
@@ -96,18 +113,31 @@ export function HomeApp() {
     });
   }
 
-  function takeFile(next: File | undefined) {
+  function takeFiles(list: FileList | File[] | undefined) {
     setError(null);
-    if (!next) return;
-    if (next.type !== "application/pdf" && !next.name.toLowerCase().endsWith(".pdf")) {
-      setError("Upload a PDF of the Request for Tender.");
+    if (!list || list.length === 0) return;
+    const incoming = [...list];
+    const next = [...files];
+    for (const file of incoming) {
+      if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+        setError("Upload PDF files only.");
+        return;
+      }
+      if (!next.some((existing) => existing.name === file.name && existing.size === file.size)) next.push(file);
+    }
+    if (next.length > MAX_PACK_FILES) {
+      setError("Upload up to 5 PDFs in one tender pack.");
       return;
     }
-    if (next.size > 25 * 1024 * 1024) {
-      setError("PDFs must be 25 MB or smaller.");
+    if (next.reduce((sum, file) => sum + file.size, 0) > MAX_PACK_BYTES) {
+      setError("The tender pack must be 25 MB or smaller in total.");
       return;
     }
-    setFile(next);
+    setFiles(next);
+  }
+
+  function removeFile(name: string, size: number) {
+    setFiles((current) => current.filter((file) => !(file.name === name && file.size === size)));
   }
 
   async function runSample() {
@@ -131,7 +161,7 @@ export function HomeApp() {
   }
 
   async function runUpload() {
-    if (!file) {
+    if (!files.length) {
       fileInput.current?.click();
       return;
     }
@@ -139,7 +169,7 @@ export function HomeApp() {
     setError(null);
     try {
       const form = new FormData();
-      form.set("file", file);
+      files.forEach((file) => form.append("files", file));
       form.set("profile", JSON.stringify(profile));
       const response = await fetch("/api/analyse", { method: "POST", body: form });
       const data = await response.json();
@@ -257,7 +287,7 @@ export function HomeApp() {
 
           <div className="workspace" id="workspace">
             <h2>Analyse a tender</h2>
-            <p className="muted">Real PDFs up to 25 MB. Page-level extraction, then an AU/WA procurement read.</p>
+            <p className="muted">Up to 5 PDFs, 25 MB combined. Page-level extraction, then an AU/WA procurement read.</p>
             <label
               className={`dropzone ${drag ? "active" : ""}`}
               onDragOver={(event) => {
@@ -268,24 +298,46 @@ export function HomeApp() {
               onDrop={(event) => {
                 event.preventDefault();
                 setDrag(false);
-                takeFile(event.dataTransfer.files[0]);
+                takeFiles(event.dataTransfer.files);
               }}
             >
               <span className="dropzone-icon">
-                {file ? <FileUp size={20} strokeWidth={1.75} /> : <UploadCloud size={20} strokeWidth={1.75} />}
+                {files.length ? <FileUp size={20} strokeWidth={1.75} /> : <UploadCloud size={20} strokeWidth={1.75} />}
               </span>
               <span className="pdf-badge">PDF</span>
               <strong>{fileLabel}</strong>
-              <p>{file ? "Ready to analyse. PDFs stay in memory and are never stored." : "PDF only. Text-based RFTs work best."}</p>
+              <p>
+                {files.length
+                  ? "Ready to analyse. PDFs stay in memory and are never stored."
+                  : "PDF only. Add the RFT, returnable schedules and addenda together."}
+              </p>
               <input
                 ref={fileInput}
                 id="rft-file"
                 type="file"
                 accept="application/pdf,.pdf"
+                multiple
                 hidden
-                onChange={(event) => takeFile(event.target.files?.[0])}
+                onChange={(event) => {
+                  takeFiles(event.target.files ?? undefined);
+                  event.target.value = "";
+                }}
               />
             </label>
+            {files.length ? (
+              <ul className="file-chips">
+                {files.map((file) => (
+                  <li key={`${file.name}-${file.size}`} className="file-chip">
+                    <span>
+                      {file.name} · {formatSize(file.size)}
+                    </span>
+                    <button type="button" onClick={() => removeFile(file.name, file.size)} aria-label={`Remove ${file.name}`}>
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
 
             <div className="profile">
               <button
@@ -344,11 +396,6 @@ export function HomeApp() {
                       on={profile.workersComp}
                       onClick={() => update("workersComp", !profile.workersComp)}
                     />
-                    <Toggle
-                      label="PI cover"
-                      on={profile.professionalIndemnity}
-                      onClick={() => update("professionalIndemnity", !profile.professionalIndemnity)}
-                    />
                   </div>
                   <div className="segmented" role="group" aria-label="Public liability cover">
                     <span>Public liability</span>
@@ -363,19 +410,32 @@ export function HomeApp() {
                       </button>
                     ))}
                   </div>
+                  <div className="segmented" role="group" aria-label="Professional indemnity limit">
+                    <span>Professional indemnity</span>
+                    {PI_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        className={profile.professionalIndemnity === option.id ? "on" : ""}
+                        onClick={() => update("professionalIndemnity", option.id)}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : null}
             </div>
 
             <div className="workspace-actions">
               <button className="btn btn-primary" type="button" onClick={() => void runUpload()} disabled={busy}>
-                {file ? (
+                {files.length ? (
                   <>
-                    Analyse RFT <ArrowRight size={16} strokeWidth={1.75} />
+                    Analyse tender pack <ArrowRight size={16} strokeWidth={1.75} />
                   </>
                 ) : (
                   <>
-                    <UploadCloud size={16} strokeWidth={1.75} /> Upload RFT PDF
+                    <UploadCloud size={16} strokeWidth={1.75} /> Upload RFT PDFs
                   </>
                 )}
               </button>
@@ -529,5 +589,14 @@ function profileSummary(profile: CompanyProfile): string {
   const location = profile.waBased ? "WA" : "Not WA";
   const pl = profile.publicLiability === "none" ? "No PL" : `${profile.publicLiability === "20m" ? "$20M" : "$10M"} PL`;
   const wc = profile.workersComp ? "Workers Comp" : "No Workers Comp";
-  return `${trade} · ${location} · ${pl} · ${wc}`;
+  const pi =
+    profile.professionalIndemnity === "none"
+      ? "No PI"
+      : `${profile.professionalIndemnity === "10m" ? "$10M+" : profile.professionalIndemnity === "5m" ? "$5M" : "$2M"} PI`;
+  return `${trade} · ${location} · ${pl} · ${pi} · ${wc}`;
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
