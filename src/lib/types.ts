@@ -56,6 +56,7 @@ export type ComplianceItem = {
   status: ComplianceStatus;
   detail: string;
   citation: Citation | null;
+  selfReported?: boolean;
 };
 
 export type ScheduleItem = {

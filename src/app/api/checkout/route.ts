@@ -51,8 +51,8 @@ export async function POST(request: Request) {
             name: plan === "monthly" ? "BidCheck AU unlimited tenders" : "BidCheck AU single tender",
             description:
               plan === "monthly"
-                ? "Unlimited RFT analyses for one month, inc GST"
-                : "One uploaded RFT analysis, inc GST",
+                ? "Unlimited RFT analyses for one month. AUD · No GST charged"
+                : "One uploaded RFT analysis. AUD · No GST charged",
           },
           ...(plan === "monthly" ? { recurring: { interval: "month" } } : {}),
         },

@@ -102,13 +102,19 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     if (needed != null) {
       if (held >= needed) {
         status = "pass";
-        detail = `Your profile shows Public Liability of $${held} million, which meets the extracted $${needed} million minimum. Still attach the certificate of currency required at lodgement or award.`;
+        detail = `PASS (self-reported): Profile meets $${needed}M — confirm current Certificate of Currency.`;
+      } else if (req.publicLiabilityStage === "pre_award") {
+        status = "check";
+        detail =
+          held > 0
+            ? `Increase PL to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum. This is a remediable Pre-Award Gap, not a lodgement gate.`
+            : `Increase PL to $${needed}M before contract award. No Public Liability cover is marked on your profile.`;
       } else if (held > 0) {
         status = "missing";
-        detail = `Your profile shows $${held} million Public Liability, below the extracted $${needed} million minimum required to tender.`;
+        detail = `Your profile shows $${held} million Public Liability, below the extracted $${needed} million minimum required at tender lodgement.`;
       } else {
         status = "missing";
-        detail = `No Public Liability cover is marked on your profile. The RFT requires $${needed} million.`;
+        detail = `No Public Liability cover is marked on your profile. The RFT requires $${needed} million at tender lodgement.`;
       }
     }
     items.push(
@@ -116,10 +122,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "pl",
         requirement: needed ? `Public Liability $${needed} million` : "Public Liability",
         category: "Insurance",
-        findingClass: "hard_blocker",
+        findingClass: req.publicLiabilityStage,
         status,
         detail,
         citation: req.publicLiabilityCitation,
+        selfReported: status === "pass",
       }),
     );
   }
@@ -134,13 +141,15 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "wc",
         requirement: `Workers Compensation (WA if working in WA)${limit}`,
         category: "Insurance",
-        findingClass: "hard_blocker",
-        status: profile.workersComp ? "check" : "missing",
+        findingClass: req.workersCompStage,
+        status: profile.workersComp ? "check" : req.workersCompStage === "hard_blocker" ? "missing" : "check",
         detail: profile.workersComp
-          ? `Workers Compensation is marked as held on your profile. Attach a current certificate of currency covering every worker on the Works.${
+          ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
-          : `Workers Compensation is required to tender and is not marked on your profile.${actNote}`,
+          : req.workersCompStage === "hard_blocker"
+            ? `Workers Compensation is required at tender lodgement and is not marked on your profile.${actNote}`
+            : `Workers Compensation is required before award or commencement and is not marked on your profile.${actNote}`,
         citation: req.workersCompCitation,
       }),
     );
@@ -155,13 +164,19 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     if (needed != null) {
       if (held >= needed) {
         status = "pass";
-        detail = `Your profile shows Professional Indemnity of $${held} million, which meets the extracted $${needed} million minimum. Attach the certificate of currency if the RFT requires PI evidence.`;
+        detail = `PASS (self-reported): Profile meets $${needed}M PI — confirm current Certificate of Currency.`;
+      } else if (req.professionalIndemnityStage === "pre_award" || !req.piRequiredForLodgement) {
+        status = "check";
+        detail =
+          held > 0
+            ? `Increase PI to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum.`
+            : `Increase PI to $${needed}M before contract award if design responsibility applies. No Professional Indemnity limit is marked on your profile.`;
       } else if (held > 0) {
-        status = req.piRequiredForLodgement ? "missing" : "check";
-        detail = `Your profile shows $${held} million Professional Indemnity, below the extracted $${needed} million minimum.`;
+        status = "missing";
+        detail = `Your profile shows $${held} million Professional Indemnity, below the extracted $${needed} million minimum required at tender lodgement.`;
       } else {
-        status = req.piRequiredForLodgement ? "missing" : "check";
-        detail = `No Professional Indemnity limit is marked on your profile. The RFT appears to require $${needed} million where design, survey or temporary-works design is provided.`;
+        status = "missing";
+        detail = `No Professional Indemnity limit is marked on your profile. The RFT requires $${needed} million at tender lodgement.`;
       }
     }
     items.push(
@@ -169,10 +184,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "pi",
         requirement: needed ? `Professional Indemnity $${needed} million` : "Professional Indemnity",
         category: "Insurance",
-        findingClass: req.piRequiredForLodgement ? "hard_blocker" : "pre_award",
+        findingClass: req.piRequiredForLodgement ? "hard_blocker" : req.professionalIndemnityStage,
         status,
         detail,
         citation: req.piCitation,
+        selfReported: status === "pass",
       }),
     );
   }
@@ -184,7 +200,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "elec",
         requirement: "Electrical Contractor licence (WA Building and Energy)",
         category: "Licence",
-        findingClass: covered ? "pre_award" : "hard_blocker",
+        findingClass: covered || req.licenceStage === "pre_award" ? "pre_award" : "hard_blocker",
         status: "check",
         detail: covered
           ? "Electrical licence is marked on your profile. Attach a copy of the current Electrical Contractor licence, or the nominated subcontractor licence, with Schedule D."
@@ -200,8 +216,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "plumb",
         requirement: "Plumbing licence",
         category: "Licence",
-        findingClass: "hard_blocker",
-        status: profile.plumbingLicence ? "check" : "missing",
+        findingClass: req.licenceStage,
+        status: profile.plumbingLicence ? "check" : req.licenceStage === "hard_blocker" ? "missing" : "check",
         detail: profile.plumbingLicence
           ? "Plumbing licence is marked on your profile. Attach a copy of the current plumbing licence."
           : "A plumbing licence is required and is not marked on your profile.",
@@ -216,7 +232,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "licences",
         requirement: "Licences and business registration",
         category: "Licence",
-        findingClass: "hard_blocker",
+        findingClass: req.licenceStage,
         status: "check",
         detail:
           "The RFT asks for licences required to complete the contract and business registration. Attach current licence and registration evidence with the compliance response.",
@@ -231,8 +247,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "builder",
         requirement: "Builder registration",
         category: "Licence",
-        findingClass: "hard_blocker",
-        status: profile.builderRegistration ? "check" : "missing",
+        findingClass: req.licenceStage,
+        status: profile.builderRegistration ? "check" : req.licenceStage === "hard_blocker" ? "missing" : "check",
         detail: profile.builderRegistration
           ? "Builder registration is marked on your profile. Attach current builder registration evidence."
           : "Builder registration is mentioned and is not marked on your profile.",

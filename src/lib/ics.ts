@@ -11,6 +11,16 @@ const TZID: Record<string, string> = {
   AEDT: "Australia/Sydney",
 };
 
+const SAMPLE_ICS_NOTE = "FICTIONAL SAMPLE / DEMO TENDER — DO NOT DIARY AS A LIVE COUNCIL DEADLINE.";
+
+function sampleSummary(report: AnalysisReport, summary: string): string {
+  return report.fictionalSample || report.source === "sample" ? `[SAMPLE] ${summary}` : summary;
+}
+
+function sampleDescription(report: AnalysisReport, description: string): string {
+  return report.fictionalSample || report.source === "sample" ? `${SAMPLE_ICS_NOTE}\n${description}` : description;
+}
+
 export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedule[]): string {
   const stamp = utcStamp(new Date());
   const events: string[] = [];
@@ -19,8 +29,11 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
     const event = dateEvent({
       uid: `${report.id}-closing@bidcheck.au`,
       stamp,
-      summary: `Tender closing · ${report.reference ?? report.tenderTitle}`,
-      description: `${shortDateLabel(closing.value)}${closing.timezone ? ` (${closing.timezone})` : ""}`,
+      summary: sampleSummary(report, `Tender Close — ${report.reference ?? "RFT"} (${report.principal})`),
+      description: sampleDescription(
+        report,
+        `${shortDateLabel(closing.value)}${closing.timezone ? ` (${closing.timezone})` : ""}`,
+      ),
       value: closing.value,
       timezone: closing.timezone ?? report.timezoneLabel,
       alarmHours: 24,
@@ -33,8 +46,14 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
     const event = dateEvent({
       uid: `${report.id}-briefing@bidcheck.au`,
       stamp,
-      summary: `${briefing.mandatory ? "Mandatory" : "Optional"} site briefing · ${report.reference ?? report.tenderTitle}`,
-      description: `${shortDateLabel(briefing.value)}${briefing.timezone ? ` (${briefing.timezone})` : ""}`,
+      summary: sampleSummary(
+        report,
+        `${briefing.mandatory ? "Mandatory" : "Optional"} site briefing · ${report.reference ?? report.tenderTitle}`,
+      ),
+      description: sampleDescription(
+        report,
+        `${shortDateLabel(briefing.value)}${briefing.timezone ? ` (${briefing.timezone})` : ""}`,
+      ),
       value: briefing.value,
       timezone: briefing.timezone ?? report.timezoneLabel,
       alarmHours: 12,
@@ -47,8 +66,11 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
     const event = dateEvent({
       uid: `${report.id}-questions@bidcheck.au`,
       stamp,
-      summary: `Q&A clarification deadline · ${report.reference ?? report.tenderTitle}`,
-      description: `${shortDateLabel(questions.value)}${questions.timezone ? ` (${questions.timezone})` : ""}`,
+      summary: sampleSummary(report, `Q&A clarification deadline · ${report.reference ?? report.tenderTitle}`),
+      description: sampleDescription(
+        report,
+        `${shortDateLabel(questions.value)}${questions.timezone ? ` (${questions.timezone})` : ""}`,
+      ),
       value: questions.value,
       timezone: questions.timezone ?? report.timezoneLabel,
       alarmHours: 24,
@@ -63,12 +85,15 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       allDayEvent({
         uid: `${report.id}-${item.id}@bidcheck.au`,
         stamp,
-        summary: owner ? `${item.name} · ${owner}` : item.name,
-        description: [
-          item.required ? "Required returnable" : "Returnable if applicable",
-          owner ? `Owner: ${owner}` : "Owner not assigned",
-          `Due: ${item.dueDate}`,
-        ].join("\n"),
+        summary: sampleSummary(report, owner ? `${item.name} · ${owner}` : item.name),
+        description: sampleDescription(
+          report,
+          [
+            item.required ? "Required returnable" : "Returnable if applicable",
+            owner ? `Owner: ${owner}` : "Owner not assigned",
+            `Due: ${item.dueDate}`,
+          ].join("\n"),
+        ),
         date: item.dueDate,
       }),
     );
@@ -91,17 +116,28 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
 function foldIcs(content: string): string {
   return content
     .split("\r\n")
-    .map((line) => {
-      if (line.length <= 75) return line;
-      const parts = [line.slice(0, 75)];
-      let rest = line.slice(75);
-      while (rest.length) {
-        parts.push(` ${rest.slice(0, 74)}`);
-        rest = rest.slice(74);
-      }
-      return parts.join("\r\n");
-    })
+    .map((line) => foldLine(line))
     .join("\r\n");
+}
+
+function foldLine(line: string): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(line).length <= 75) return line;
+  const parts: string[] = [];
+  let current = "";
+  let limit = 75;
+  for (const char of line) {
+    const next = current + char;
+    if (encoder.encode(next).length > limit) {
+      parts.push(current);
+      current = char;
+      limit = 74;
+    } else {
+      current = next;
+    }
+  }
+  if (current) parts.push(current);
+  return parts.map((part, index) => (index === 0 ? part : ` ${part}`)).join("\r\n");
 }
 
 export function downloadTenderIcs(report: AnalysisReport, schedules: TrackedSchedule[]): void {

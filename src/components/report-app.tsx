@@ -329,10 +329,10 @@ export function ReportApp() {
           </p>
           <div className="action-group" style={{ justifyContent: "flex-start", marginTop: 12 }}>
             <button className="btn btn-primary" type="button" onClick={() => void checkout("single")}>
-              Unlock with A$79 Single Tender inc GST
+              Unlock with A$79 Single Tender
             </button>
             <button className="btn btn-secondary" type="button" onClick={() => void checkout("monthly")}>
-              A$99/mo Unlimited inc GST
+              A$99/mo Unlimited
             </button>
           </div>
         </section>
@@ -461,7 +461,7 @@ export function ReportApp() {
                       <span className={`finding-badge ${item.findingClass}`}>{findingLabel(item.findingClass)}</span>
                     </td>
                     <td data-label="Status">
-                      <span className={`status-${item.status}`}>{statusLabel(item.status)}</span>
+                      <span className={`status-${item.status}`}>{statusLabel(item.status, item.selfReported)}</span>
                     </td>
                     <td data-label="Detail">{item.detail}</td>
                     <td data-label="Reference" className="cite">
@@ -575,7 +575,7 @@ export function ReportApp() {
           <h2>Capability and experience evidence</h2>
           <p>
             This RFT asks for capability or experience material. Anaxa Capability Statements are a
-            fixed-price 5-day turnaround at $1,500–$2,000 ex GST.
+            fixed-price 5-day turnaround at A$1,500 WA pilot / A$1,750 standard · No GST charged.
           </p>
           <div className="anaxa-actions">
             <a
@@ -611,12 +611,12 @@ function BidDecisionBrief({ report }: { report: AnalysisReport }) {
   const brief = bidDecisionBrief(report);
   return (
     <section className="decision-brief" aria-label="Bid Decision Brief">
-      <article className={`card decision-card ${brief.canBidOk ? "ok-card" : "alert-card"}`}>
+      <article className={`card decision-card ${brief.canBidClear ? "ok-card" : brief.canBidOk ? "" : "alert-card"}`}>
         <h2>Can we bid?</h2>
         {brief.canBidOk ? (
-          <p className="decision-ok">
-            <CheckCircle2 size={16} strokeWidth={1.75} />
-            No hard submission blockers found
+          <p className={brief.canBidClear ? "decision-ok" : "decision-check"}>
+            {brief.canBidClear ? <CheckCircle2 size={16} strokeWidth={1.75} /> : <AlertTriangle size={16} strokeWidth={1.75} />}
+            {brief.canBidMessage}
           </p>
         ) : (
           <>
@@ -723,7 +723,8 @@ function citeLabel(
   return formatCitation(citation, (report.fileNames?.length ?? 0) > 1);
 }
 
-function statusLabel(status: ComplianceStatus): string {
+function statusLabel(status: ComplianceStatus, selfReported = false): string {
+  if (status === "pass" && selfReported) return "PASS (self-reported)";
   return status.toUpperCase();
 }
 

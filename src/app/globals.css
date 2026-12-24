@@ -1075,6 +1075,14 @@ table.matrix td {
   color: var(--go);
 }
 
+.decision-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-weight: 650;
+  color: var(--cond);
+}
+
 .decision-alert {
   color: var(--nogo);
 }

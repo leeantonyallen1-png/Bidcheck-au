@@ -1,20 +1,68 @@
 import type { Citation, PageText } from "./types";
 
 export function excerptAround(text: string, index: number, radius = 140): string {
-  const start = Math.max(0, index - radius);
-  const end = Math.min(text.length, index + radius);
-  return text.slice(start, end).replace(/\s+/g, " ").trim();
+  const start = snapStart(text, Math.max(0, index - radius));
+  const end = snapEnd(text, Math.min(text.length, index + radius));
+  return cleanExcerpt(text.slice(start, end));
+}
+
+export function cleanExcerpt(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+export function snapStart(text: string, start: number): number {
+  if (start <= 0) return 0;
+  if (/\s/.test(text[start] ?? "") || /\s/.test(text[start - 1] ?? "")) return start;
+  const previous = text.lastIndexOf(" ", start);
+  return previous >= 0 ? previous + 1 : 0;
+}
+
+export function snapEnd(text: string, end: number): number {
+  if (end >= text.length) return text.length;
+  if (/\s/.test(text[end] ?? "") || /\s/.test(text[end - 1] ?? "")) return end;
+  const nextSpace = text.indexOf(" ", end);
+  const nextBreak = text.slice(end).search(/[.!?\n]/);
+  if (nextBreak >= 0 && nextBreak < 80) return end + nextBreak + 1;
+  return nextSpace >= 0 ? nextSpace : text.length;
+}
+
+export function clauseExcerpt(text: string, index: number, max = 900): string {
+  return expandToClause(text, index, max);
 }
 
 export function sentenceAround(text: string, index: number): string {
-  const leftBreak = Math.max(text.lastIndexOf("\n", index), text.lastIndexOf(". ", index));
-  const start = leftBreak >= 0 ? leftBreak + 1 : 0;
-  const rightDot = text.indexOf(". ", index);
-  const rightNl = text.indexOf("\n", index);
-  const ends = [rightDot, rightNl].filter((value) => value >= 0);
-  const end = ends.length ? Math.min(...ends) + 1 : Math.min(text.length, index + 180);
-  const sentence = text.slice(start, end).replace(/\s+/g, " ").trim();
-  return sentence || excerptAround(text, index);
+  return expandToClause(text, index, 900);
+}
+
+function isBlockStart(line: string): boolean {
+  return /^(?:clause\s+\d|schedule\s+[a-z0-9]|[•\-]\s|\d+(?:\.\d+)*\s+\S)/i.test(line.trim());
+}
+
+function expandToClause(text: string, index: number, max: number): string {
+  let start = text.lastIndexOf("\n", index);
+  start = start >= 0 ? start + 1 : 0;
+  while (start > 0) {
+    const prevBreak = text.lastIndexOf("\n", start - 2);
+    const prevStart = prevBreak >= 0 ? prevBreak + 1 : 0;
+    const prevLine = text.slice(prevStart, start).trim();
+    const currentLine = text.slice(start, text.indexOf("\n", start) === -1 ? text.length : text.indexOf("\n", start)).trim();
+    if (!prevLine || isBlockStart(currentLine) || /[.!?]$/.test(prevLine)) break;
+    start = prevStart;
+    if (isBlockStart(prevLine)) break;
+  }
+
+  let end = text.indexOf("\n", index);
+  if (end < 0) end = text.length;
+  while (end < text.length && end - start < max) {
+    const currentLine = text.slice(text.lastIndexOf("\n", end - 1) + 1, end).trim();
+    const nextBreak = text.indexOf("\n", end + 1);
+    const nextLine = text.slice(end + 1, nextBreak === -1 ? text.length : nextBreak);
+    if (/[.!?]$/.test(currentLine) || !nextLine.trim() || isBlockStart(nextLine)) break;
+    end = nextBreak === -1 ? text.length : nextBreak;
+  }
+
+  const block = cleanExcerpt(text.slice(start, end));
+  return block || excerptAround(text, index);
 }
 
 export function isTocPage(text: string): boolean {
@@ -112,30 +160,7 @@ export function fullText(pages: PageText[]): string {
 }
 
 export function paragraphAround(text: string, index: number, max = 2400): string {
-  let start = text.lastIndexOf("\n", index);
-  start = start >= 0 ? start + 1 : 0;
-  let end = index;
-  while (end < text.length && end - start < max) {
-    const nextNl = text.indexOf("\n", end + 1);
-    if (nextNl < 0) {
-      end = text.length;
-      break;
-    }
-    const nextLineEnd = text.indexOf("\n", nextNl + 1);
-    const nextLine = text.slice(nextNl + 1, nextLineEnd === -1 ? text.length : nextLineEnd);
-    const currentLine = text.slice(start, nextNl).trim();
-    if (
-      /^\s*(?:[•\-]|\d+\.|Clause\s+\d|Schedule\s+[A-Z0-9])/i.test(nextLine) ||
-      nextLine.trim() === "" ||
-      (/[.!?]$/.test(currentLine) && /^[A-Z]/.test(nextLine.trim()))
-    ) {
-      end = nextNl;
-      break;
-    }
-    end = nextNl;
-  }
-  const block = text.slice(start, Math.min(text.length, Math.max(end, index + 80))).replace(/\s+/g, " ").trim();
-  return block || excerptAround(text, index);
+  return expandToClause(text, index, max);
 }
 
 export function sentenceFor(pages: PageText[], pattern: RegExp): string | null {
@@ -147,7 +172,7 @@ export function sentenceFor(pages: PageText[], pattern: RegExp): string | null {
 }
 
 export function annexureWindow(text: string, index: number): string {
-  return text.slice(index, Math.min(text.length, index + 260)).replace(/\s+/g, " ").trim();
+  return clauseExcerpt(text, index, 900);
 }
 
 export function isInactiveAnnexureValue(window: string): boolean {

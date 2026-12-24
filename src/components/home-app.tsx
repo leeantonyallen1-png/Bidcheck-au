@@ -269,7 +269,7 @@ export function HomeApp() {
               Upload the RFT pack and get a Go/No-Go brief: hard blockers, compliance gaps, returnables and commercial risks.
             </p>
             <p className="price-privacy-strip hero-strip">
-              Free sample & upload preview · A$79 single tender or A$99/mo inc GST · PDFs processed in memory & never stored
+              Free sample & upload preview · A$79 single tender or A$99/mo · No GST charged · PDFs processed in memory & never stored
             </p>
             <ul className="trust-list">
               <li>
@@ -438,7 +438,7 @@ export function HomeApp() {
               </button>
             </div>
             <p className="price-privacy-strip">
-              Free sample & upload preview · A$79 single tender or A$99/mo inc GST · PDFs processed in memory & never stored
+              Free sample & upload preview · A$79 single tender or A$99/mo · No GST charged · PDFs processed in memory & never stored
             </p>
             {busy ? (
               <div className="loading" role="status">
@@ -496,12 +496,13 @@ export function HomeApp() {
       <section className="section" id="pricing" style={{ paddingTop: 0 }}>
         <div className="wrap">
           <h2>Straightforward pricing</h2>
-          <p className="muted">Pay per tender, or keep the bench moving with unlimited monthly analyses. Prices inc GST.</p>
+          <p className="muted">Pay per tender, or keep the bench moving with unlimited monthly analyses. AUD · No GST charged.</p>
+          <p className="muted">No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
           <div className="price-grid">
             <article className="card">
               <h3>Single Tender</h3>
               <div className="price">A$79</div>
-              <p className="muted">inc GST · one uploaded RFT analysis</p>
+              <p className="muted">AUD · No GST charged · one uploaded RFT analysis</p>
               <ul className="feature-list">
                 <li><Check size={16} strokeWidth={1.75} /> Full Go/No-Go brief for one uploaded RFT</li>
                 <li><Check size={16} strokeWidth={1.75} /> Compliance matrix, citations and exports</li>
@@ -515,7 +516,7 @@ export function HomeApp() {
               <span className="popular-pill">Most Popular</span>
               <h3>Unlimited Monthly</h3>
               <div className="price">A$99/mo</div>
-              <p className="muted">inc GST · unlimited uploaded tenders for teams pricing every week</p>
+              <p className="muted">AUD · No GST charged · unlimited uploaded tenders for teams pricing every week</p>
               <ul className="feature-list">
                 <li><Check size={16} strokeWidth={1.75} /> Unlimited uploaded RFT analyses</li>
                 <li><Check size={16} strokeWidth={1.75} /> AI briefing notes, schedules and red flags</li>

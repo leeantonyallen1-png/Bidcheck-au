@@ -22,7 +22,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
       item.requirement,
       item.category,
       FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
-      item.status.toUpperCase(),
+      item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase(),
       item.detail,
       formatCitation(item.citation, multiFile),
       item.citation?.clause ?? "",

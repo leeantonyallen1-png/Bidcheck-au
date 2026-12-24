@@ -68,6 +68,10 @@ export type ExtractedRequirements = {
   waMention: boolean;
   workersCompLegacyAct: boolean;
   piRequiredForLodgement: boolean;
+  publicLiabilityStage: "pre_award" | "hard_blocker";
+  workersCompStage: "pre_award" | "hard_blocker";
+  professionalIndemnityStage: "pre_award" | "hard_blocker";
+  licenceStage: "pre_award" | "hard_blocker";
 };
 
 const MONTHS: Record<string, number> = {
@@ -544,7 +548,45 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     waMention: /Western Australia|\bWA\b|AWST/i.test(text),
     workersCompLegacyAct: /Workers['’]?\s+Compensation and Injury Management Act 1981/i.test(text),
     piRequiredForLodgement: piRequiredAtLodgement(sentenceFor(operative, /professional indemnity/i), text),
+    publicLiabilityStage: requirementStage(plCitation?.excerpt ?? "", text, "pre_award"),
+    workersCompStage: requirementStage(wcCitation?.excerpt ?? "", text, "pre_award"),
+    professionalIndemnityStage: requirementStage(piCitation?.excerpt ?? "", text, "pre_award"),
+    licenceStage: requirementStage(
+      `${elecCitation?.excerpt ?? ""} ${plumbCitation?.excerpt ?? ""} ${builderCitation?.excerpt ?? ""} ${licencesCitation?.excerpt ?? ""}`,
+      text,
+      "pre_award",
+    ),
   };
+}
+
+export function requirementStage(
+  clauseText: string,
+  documentText: string,
+  fallback: "pre_award" | "hard_blocker",
+): "pre_award" | "hard_blocker" {
+  const haystack = `${clauseText} ${documentText}`;
+  const local = clauseText || documentText;
+  if (
+    /before award|prior to award|within 14 days of acceptance|prior to commencement|prior to mobilisation|prior to mobilization|upon award|on contract execution|before contract award|prior to contract execution|certificate of currency before award/i.test(
+      local,
+    )
+  ) {
+    return "pre_award";
+  }
+  if (
+    /mandatory at lodgement|required with tender submission|must hold at tender close|non-conforming if omitted at close|required at tender lodgement|must be lodged with the tender/i.test(
+      local,
+    )
+  ) {
+    return "hard_blocker";
+  }
+  if (
+    /certificate of currency before award|before award|prior to award/i.test(haystack) &&
+    /public liability|professional indemnity|workers(?:'|’)?\s+compensation/i.test(local || haystack)
+  ) {
+    return "pre_award";
+  }
+  return fallback;
 }
 
 function extractInsuranceMillions(text: string, label: RegExp): number | null {
@@ -706,8 +748,10 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
     });
   }
 
-  const as4000 = findCitation(operative, [/AS\s?4000[^.\n]{0,80}/i]);
-  if (as4000 && !/not used|instead of AS\s?4000/i.test(as4000.excerpt)) {
+  const as4000 =
+    findCitation(operative, [/Clause\s+7\.1[^\n]*AS\s?4000/i, /as amended by the Principal'?s/i]) ??
+    findCitation(operative, [/AS\s?4000[^.\n]{0,80}/i]);
+  if (as4000 && !/AS\s?4000 is not used|instead of AS\s?4000/i.test(as4000.excerpt)) {
     flags.push({
       id: "as4000",
       title: "AS 4000 contract form",

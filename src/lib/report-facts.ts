@@ -112,7 +112,10 @@ export function needsCapabilityStatement(report: AnalysisReport): boolean {
 
 export type BidDecisionBrief = {
   canBidOk: boolean;
+  canBidClear: boolean;
+  canBidMessage: string;
   hardBlockers: string[];
+  openMandatoryChecks: number;
   shouldBid: string[];
   nextActions: string[];
 };
@@ -122,12 +125,29 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   const highFlags = highRedFlagCount(report);
   const preAward = report.compliance.filter((item) => item.findingClass === "pre_award" && item.status !== "pass");
   const openChecks = report.compliance.filter((item) => item.status === "check" || item.status === "missing");
+  const openMandatoryChecks = report.compliance.filter(
+    (item) =>
+      item.status === "check" &&
+      (item.findingClass !== "desirable" || item.id === "buylocal" || /licence|abn|buy local/i.test(item.requirement)),
+  ).length;
   const briefing = report.dates.find((item) => item.id === "briefing");
   const questions = report.dates.find((item) => item.id === "questions");
   const nextActions: string[] = [];
 
   if (hardBlockers.length) {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
+  }
+  const preAwardInsurance = report.compliance.filter(
+    (item) => item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi") && item.status !== "pass",
+  );
+  if (preAwardInsurance.length) {
+    const pl = report.compliance.find((item) => item.id === "pl");
+    const pi = report.compliance.find((item) => item.id === "pi");
+    const bits = [
+      pl && pl.status !== "pass" ? pl.requirement.replace("Public Liability ", "PL to ") : null,
+      pi && pi.status !== "pass" ? pi.requirement.replace("Professional Indemnity ", "PI to ") : null,
+    ].filter(Boolean);
+    if (bits.length) nextActions.push(`Increase ${bits.join(" / ")} before contract award.`);
   }
   if (report.missingDocuments) {
     nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
@@ -154,9 +174,18 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     nextActions.push("Verify the closing time, lodgement instructions and returnables against the original RFT.");
   }
 
+  const canBidOk = hardBlockers.length === 0;
+  const canBidClear = canBidOk && openMandatoryChecks === 0;
   return {
-    canBidOk: hardBlockers.length === 0,
+    canBidOk,
+    canBidClear,
+    canBidMessage: !canBidOk
+      ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
+      : canBidClear
+        ? "No submission blockers found"
+        : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
     hardBlockers,
+    openMandatoryChecks,
     shouldBid: [
       `${report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict} at ${report.score}/100`,
       `${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`,
