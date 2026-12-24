@@ -13,9 +13,19 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://bidcheck.au"),
   title: "BidCheck AU by Anaxa",
   description:
     "Upload any WA or Australian RFT PDF and get a Go/No-Go scorecard, mandatory compliance matrix, returnable schedules tracker, and commercial red flags in minutes.",
+  openGraph: {
+    title: "BidCheck AU by Anaxa",
+    description:
+      "Upload any WA or Australian RFT PDF and get a Go/No-Go scorecard, mandatory compliance matrix, returnable schedules tracker, and commercial red flags in minutes.",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, type: "image/jpeg" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+  },
 };
 
 export default function RootLayout({
@@ -25,14 +35,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-AU">
-      <head>
-        <meta property="og:title" content="BidCheck AU by Anaxa" />
-        <meta property="og:image" content="/og.jpg" />
-        <meta property="og:image:type" content="image/jpeg" />
-        <meta property="og:image:width" content="1200" />
-        <meta property="og:image:height" content="630" />
-        <meta name="twitter:card" content="summary_large_image" />
-      </head>
       <body className={`${inter.variable} ${jakarta.variable}`}>{children}</body>
     </html>
   );

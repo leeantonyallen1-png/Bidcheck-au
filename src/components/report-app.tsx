@@ -17,7 +17,13 @@ import {
 import { downloadCsv } from "@/lib/csv";
 import { downloadExecutivePdf } from "@/lib/executive-pdf";
 import { downloadTenderIcs } from "@/lib/ics";
-import { loadCurrentReport, loadRecentReports, persistReport, type RecentReport } from "@/lib/profile-storage";
+import {
+  loadCurrentReport,
+  loadRecentReports,
+  normalizeReport,
+  persistReport,
+  type RecentReport,
+} from "@/lib/profile-storage";
 import {
   bidDecisionBrief,
   bidMeetingSummary,
@@ -54,8 +60,9 @@ const JUMPS = [
   { id: "flags", label: "Red Flags" },
 ];
 
-export function ReportApp() {
-  const [report, setReport] = useState<AnalysisReport | null>(null);
+export function ReportApp({ initialReport }: { initialReport?: AnalysisReport }) {
+  const seeded = initialReport ? normalizeReport(initialReport) : null;
+  const [report, setReport] = useState<AnalysisReport | null>(seeded);
   const [tracker, setTracker] = useState<ScheduleTracker>({ states: {}, custom: [] });
   const [customName, setCustomName] = useState("");
   const [filter, setFilter] = useState<"all" | "attention">("all");
@@ -65,13 +72,13 @@ export function ReportApp() {
   const [activeTab, setActiveTab] = useState("summary");
 
   useEffect(() => {
-    const parsed = loadCurrentReport();
+    const parsed = initialReport ? normalizeReport(initialReport) : loadCurrentReport();
     setRecent(loadRecentReports());
     if (!parsed) return;
     setReport(parsed);
     persistReport(parsed);
     setTracker(loadScheduleTracker(parsed.id));
-  }, []);
+  }, [initialReport]);
 
   const schedules = useMemo(() => (report ? trackedSchedules(report, tracker) : []), [report, tracker]);
 
