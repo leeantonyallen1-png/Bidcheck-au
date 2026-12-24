@@ -99,30 +99,33 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     let detail = needed
       ? `RFT asks for Public Liability of $${needed} million. Attach a current certificate of currency showing at least that limit.`
       : "Public Liability is mentioned but no dollar limit was extracted. Check the insurance clause and attach a certificate of currency.";
+    let findingClass = req.publicLiabilityStage;
     if (needed != null) {
       if (held >= needed) {
         status = "pass";
         detail = `PASS (self-reported): Profile meets $${needed}M — confirm current Certificate of Currency.`;
+      } else if (held === 0) {
+        status = "missing";
+        findingClass = "hard_blocker";
+        detail = `Holding zero Public Liability is a non-starter for WA council and civil tenders, even when certificates are checked before award. The RFT requires $${needed} million.`;
       } else if (req.publicLiabilityStage === "pre_award") {
         status = "check";
-        detail =
-          held > 0
-            ? `Increase PL to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum. This is a remediable Pre-Award Gap, not a lodgement gate.`
-            : `Increase PL to $${needed}M before contract award. No Public Liability cover is marked on your profile.`;
-      } else if (held > 0) {
-        status = "missing";
-        detail = `Your profile shows $${held} million Public Liability, below the extracted $${needed} million minimum required at tender lodgement.`;
+        detail = `Increase PL to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum. This is a remediable Pre-Award Gap, not a lodgement gate.`;
       } else {
         status = "missing";
-        detail = `No Public Liability cover is marked on your profile. The RFT requires $${needed} million at tender lodgement.`;
+        detail = `Your profile shows $${held} million Public Liability, below the extracted $${needed} million minimum required at tender lodgement.`;
       }
+    } else if (held === 0) {
+      status = "missing";
+      findingClass = "hard_blocker";
+      detail = "Holding zero Public Liability is a non-starter for WA council and civil tenders, even when certificates are checked before award.";
     }
     items.push(
       item({
         id: "pl",
         requirement: needed ? `Public Liability $${needed} million` : "Public Liability",
         category: "Insurance",
-        findingClass: req.publicLiabilityStage,
+        findingClass,
         status,
         detail,
         citation: req.publicLiabilityCitation,
@@ -141,15 +144,13 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "wc",
         requirement: `Workers Compensation (WA if working in WA)${limit}`,
         category: "Insurance",
-        findingClass: req.workersCompStage,
-        status: profile.workersComp ? "check" : req.workersCompStage === "hard_blocker" ? "missing" : "check",
+        findingClass: profile.workersComp ? req.workersCompStage : "hard_blocker",
+        status: profile.workersComp ? "check" : "missing",
         detail: profile.workersComp
           ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
-          : req.workersCompStage === "hard_blocker"
-            ? `Workers Compensation is required at tender lodgement and is not marked on your profile.${actNote}`
-            : `Workers Compensation is required before award or commencement and is not marked on your profile.${actNote}`,
+          : `Holding zero statutory Workers' Compensation is a non-starter for WA council and civil tenders, even when certificates are checked before award.${actNote}`,
         citation: req.workersCompCitation,
       }),
     );

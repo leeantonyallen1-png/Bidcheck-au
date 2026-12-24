@@ -138,7 +138,11 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
   }
   const preAwardInsurance = report.compliance.filter(
-    (item) => item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi") && item.status !== "pass",
+    (item) =>
+      item.findingClass === "pre_award" &&
+      (item.id === "pl" || item.id === "pi") &&
+      item.status !== "pass" &&
+      item.status !== "missing",
   );
   if (preAwardInsurance.length) {
     const pl = report.compliance.find((item) => item.id === "pl");
