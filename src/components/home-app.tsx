@@ -473,6 +473,8 @@ export function HomeApp() {
             <h3>Already paid?</h3>
             <p className="muted">
               Restore access with the checkout email and the Stripe payment confirmation from the original purchase.
+              Need help? Email{" "}
+              <a href="mailto:support@bidcheck.au">support@bidcheck.au</a>.
             </p>
             <div className="restore-row">
               <input

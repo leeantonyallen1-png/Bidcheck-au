@@ -141,6 +141,12 @@ select {
   font-size: 0.72rem;
   letter-spacing: 0.04em;
   margin-top: 3px;
+  text-decoration: none;
+}
+
+a.brand-by:hover {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .top-links {
@@ -601,6 +607,18 @@ select {
   max-width: 68ch;
 }
 
+.footer a,
+.billing-tools a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footer a:hover,
+.billing-tools a:hover {
+  color: var(--amber-hover);
+}
+
 .alert {
   margin-top: 12px;
   padding: 10px 12px;
@@ -1057,6 +1075,25 @@ table.matrix td {
 .anaxa-card,
 .unlock-card {
   margin-top: 16px;
+}
+
+.anaxa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 12px;
+}
+
+.anaxa-specimen {
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.anaxa-specimen:hover {
+  color: var(--amber-hover);
 }
 
 .nums {

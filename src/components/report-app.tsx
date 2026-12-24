@@ -92,13 +92,6 @@ export function ReportApp() {
     }
   }
 
-  function copyAnaxaBrief() {
-    const brief =
-      "Anaxa Capability Statement enquiry — fixed price $1,500–$2,000 ex GST, 5-day turnaround. Company, trade, licences and recent projects to follow.";
-    void navigator.clipboard.writeText(brief);
-    setCopied("Capability Statement enquiry brief copied. Send it to Anaxa with your company details.");
-  }
-
   async function checkout(plan: "single" | "monthly") {
     const response = await fetch("/api/checkout", {
       method: "POST",
@@ -452,9 +445,24 @@ export function ReportApp() {
             This RFT asks for capability or experience material. Anaxa Capability Statements are a
             fixed-price 5-day turnaround at $1,500–$2,000 ex GST.
           </p>
-          <button className="btn btn-primary" type="button" onClick={copyAnaxaBrief}>
-            Enquire about a Capability Statement
-          </button>
+          <div className="anaxa-actions">
+            <a
+              className="btn btn-primary"
+              href="https://anaxabids.com.au"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get a Fixed-Price Capability Statement →
+            </a>
+            <a
+              className="anaxa-specimen"
+              href="https://anaxabids.com.au/live/redbank-civil"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              View live specimen (Redbank Civil)
+            </a>
+          </div>
         </section>
       ) : null}
 

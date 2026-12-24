@@ -25,10 +25,18 @@ export function SiteFooter() {
   return (
     <footer className="footer">
       <div className="wrap footer-inner">
-        <BidCheckLogo />
+        <BidCheckLogo captionHref="https://anaxabids.com.au" />
         <p>
-          BidCheck AU by Anaxa. Decision support for Australian and Western Australian trade, civil,
-          electrical, earthmoving and engineering estimators. Not legal advice.
+          BidCheck AU by{" "}
+          <a href="https://anaxabids.com.au" target="_blank" rel="noopener noreferrer">
+            Anaxa
+          </a>
+          . Decision support for Australian and Western Australian trade, civil, electrical,
+          earthmoving and engineering estimators. Not legal advice.
+        </p>
+        <p>
+          Support:{" "}
+          <a href="mailto:support@bidcheck.au">support@bidcheck.au</a>
         </p>
       </div>
     </footer>

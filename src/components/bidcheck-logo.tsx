@@ -29,8 +29,10 @@ export function BidCheckMark({
 
 export function BidCheckLogo({
   caption = true,
+  captionHref,
 }: {
   caption?: boolean;
+  captionHref?: string;
 }) {
   return (
     <span className="brand-lockup">
@@ -40,7 +42,20 @@ export function BidCheckLogo({
           <span className="brand-name">BidCheck</span>
           <span className="brand-au">AU</span>
         </strong>
-        {caption ? <span className="brand-by">by Anaxa</span> : null}
+        {caption ? (
+          captionHref ? (
+            <a
+              className="brand-by"
+              href={captionHref}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              by Anaxa
+            </a>
+          ) : (
+            <span className="brand-by">by Anaxa</span>
+          )
+        ) : null}
       </span>
     </span>
   );
