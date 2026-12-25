@@ -655,6 +655,42 @@ a.brand-by:hover {
   max-width: 68ch;
 }
 
+.footer-links {
+  display: flex;
+  gap: 16px;
+}
+
+.legal {
+  padding: 36px 0 56px;
+}
+
+.legal h1 {
+  margin: 8px 0 16px;
+  font-size: clamp(2rem, 4vw, 2.8rem);
+}
+
+.legal h2 {
+  margin: 28px 0 8px;
+  font-size: 1.15rem;
+}
+
+.legal p,
+.legal li {
+  max-width: 68ch;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.legal a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.restore-help {
+  margin-top: 8px;
+}
+
 .footer a,
 .billing-tools a {
   color: var(--ink);
@@ -1321,7 +1357,31 @@ table.matrix td {
   }
 
   .hero {
-    padding-top: 24px;
+    padding: 16px 0 20px;
+  }
+
+  .hero-grid {
+    gap: 16px;
+  }
+
+  .workspace {
+    order: -1;
+  }
+
+  .hero h1 {
+    font-size: 1.85rem;
+  }
+
+  .hero p.lead {
+    margin-bottom: 12px;
+  }
+
+  .dropzone {
+    padding: 16px 12px;
+  }
+
+  .trust-list {
+    display: none;
   }
 
   .report-bar {

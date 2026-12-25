@@ -1,4 +1,5 @@
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
+import { daysUntilClose, summaryCounts } from "./report-facts";
 import type {
   AnalysisReport,
   CompanyProfile,
@@ -51,7 +52,13 @@ export function buildReport(options: {
     schedules: parsed.schedules,
     redFlags: parsed.redFlags,
     redFlagCount: parsed.redFlags.length,
-    highRedFlagCount: parsed.redFlags.filter((flag) => flag.severity === "high").length,
+    ...summaryCounts({
+      compliance,
+      hardBlockers: scored.hardBlockers,
+      highRedFlagCount: parsed.redFlags.filter((flag) => flag.severity === "high").length,
+      redFlags: parsed.redFlags,
+      schedules: parsed.schedules,
+    }),
     briefing: options.briefing ?? null,
     summary: options.llmSummary?.trim() || defaultSummary(parsed, scored.verdict, scored.score, scored.blockers),
     timezoneNote: parsed.timezoneNote,
@@ -406,7 +413,7 @@ function scoreTender(
   const closing = parsed.dates.find((item) => item.id === "closing");
   const closingDate = closing ? parseAuDate(closing.value) : null;
   if (closingDate) {
-    const days = Math.ceil((closingDate.getTime() - Date.now()) / 86_400_000);
+    const days = daysUntilClose(closingDate);
     if (days < 0) {
       score -= 45;
       const message = "The extracted closing date appears to have already passed.";

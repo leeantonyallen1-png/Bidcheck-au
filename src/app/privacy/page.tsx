@@ -1,0 +1,50 @@
+import type { Metadata } from "next";
+import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+
+export const metadata: Metadata = {
+  title: "Privacy Policy — BidCheck AU",
+  description:
+    "How BidCheck AU, operated by Anaxa, handles tender PDFs, AI briefing notes, local browser storage, and Stripe payments.",
+};
+
+export default function PrivacyPage() {
+  return (
+    <div className="site-shell">
+      <SiteHeader />
+      <article className="wrap legal">
+        <p className="eyebrow">BidCheck AU</p>
+        <h1>Privacy Policy</h1>
+        <p>
+          BidCheck AU is operated by <strong>Anaxa</strong>, the registered business name of{" "}
+          <strong>A.C.N. 699 029 591 PTY LTD</strong>, ABN 32 699 029 591, Perth, Western Australia.
+        </p>
+        <h2>Tender PDFs</h2>
+        <p>
+          Uploaded RFT PDFs are processed strictly in memory for analysis and are never stored on our servers.
+          We do not keep a copy of the tender file after the analysis response is returned.
+        </p>
+        <h2>AI briefing notes</h2>
+        <p>
+          When AI analysis is active, extracted tender text is sent over TLS to Anthropic&apos;s API solely to
+          generate Estimator Briefing Notes. Under Anthropic&apos;s commercial API terms, that text is not used
+          to train models.
+        </p>
+        <h2>Browser storage</h2>
+        <p>
+          BidCheck AU uses browser <code>localStorage</code> to hold recent reports and checklist progress
+          locally on your device. That information stays in your browser unless you clear it.
+        </p>
+        <h2>Payments</h2>
+        <p>
+          Stripe processes payments securely. BidCheck AU never sees or stores card numbers.
+        </p>
+        <h2>Contact</h2>
+        <p>
+          For any privacy enquiry, email{" "}
+          <a href="mailto:support@bidcheck.au">support@bidcheck.au</a>.
+        </p>
+      </article>
+      <SiteFooter />
+    </div>
+  );
+}

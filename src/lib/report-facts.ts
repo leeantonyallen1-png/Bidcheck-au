@@ -28,14 +28,45 @@ export function closingFacts(report: AnalysisReport): ClosingFacts {
   const raw = closing?.value ?? "Closing date not extracted";
   const value = shortDateLabel(raw);
   const parsed = parseLooseDate(raw);
-  const today = startOfDay(new Date());
-  const daysLeft = parsed ? Math.round((startOfDay(parsed).getTime() - today.getTime()) / 86_400_000) : null;
+  const daysLeft = parsed ? daysUntilClose(parsed) : null;
   return {
     label: closing?.label ?? "Tender closing",
     value,
     timezone: closing?.timezone ?? report.timezoneLabel ?? "Unstated — verify local tender timezone",
     daysLeft,
     closed: daysLeft !== null && daysLeft < 0,
+  };
+}
+
+export function daysUntilClose(closingDate: Date, now = new Date()): number {
+  const start = startOfDay(now);
+  const end = startOfDay(closingDate);
+  return Math.round((end.getTime() - start.getTime()) / 86_400_000);
+}
+
+export function summaryCounts(report: {
+  compliance: AnalysisReport["compliance"];
+  hardBlockers: string[];
+  highRedFlagCount?: number;
+  redFlags: AnalysisReport["redFlags"];
+  schedules: AnalysisReport["schedules"];
+}): {
+  preAwardGapCount: number;
+  hardBlockerCount: number;
+  openMandatoryCheckCount: number;
+  highRedFlagCount: number;
+  returnableScheduleCount: number;
+} {
+  return {
+    preAwardGapCount: report.compliance.filter((item) => item.findingClass === "pre_award" && item.status !== "pass").length,
+    hardBlockerCount: report.hardBlockers.length,
+    openMandatoryCheckCount: report.compliance.filter(
+      (item) =>
+        item.status === "check" &&
+        (item.findingClass !== "desirable" || item.id === "buylocal" || /licence|abn|buy local/i.test(item.requirement)),
+    ).length,
+    highRedFlagCount: report.highRedFlagCount ?? report.redFlags.filter((flag) => flag.severity === "high").length,
+    returnableScheduleCount: report.schedules.length,
   };
 }
 
@@ -121,18 +152,36 @@ export type BidDecisionBrief = {
 };
 
 export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
+  const counts = summaryCounts(report);
   const hardBlockers = report.hardBlockers ?? [];
-  const highFlags = highRedFlagCount(report);
-  const preAward = report.compliance.filter((item) => item.findingClass === "pre_award" && item.status !== "pass");
+  const highFlags = report.preview ? (report.highRedFlagCount ?? counts.highRedFlagCount) : highRedFlagCount(report);
   const openChecks = report.compliance.filter((item) => item.status === "check" || item.status === "missing");
-  const openMandatoryChecks = report.compliance.filter(
-    (item) =>
-      item.status === "check" &&
-      (item.findingClass !== "desirable" || item.id === "buylocal" || /licence|abn|buy local/i.test(item.requirement)),
-  ).length;
+  const openMandatoryChecks = report.preview
+    ? (report.openMandatoryCheckCount ?? counts.openMandatoryCheckCount)
+    : counts.openMandatoryCheckCount;
+  const preAwardGapCount = report.preview ? (report.preAwardGapCount ?? counts.preAwardGapCount) : counts.preAwardGapCount;
+  const hardBlockerCount = report.preview ? (report.hardBlockerCount ?? counts.hardBlockerCount) : counts.hardBlockerCount;
   const briefing = report.dates.find((item) => item.id === "briefing");
   const questions = report.dates.find((item) => item.id === "questions");
   const nextActions: string[] = [];
+
+  if (report.preview) {
+    if (preAwardGapCount > 0) {
+      nextActions.push(
+        `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`,
+      );
+    }
+    if (openMandatoryChecks > 0) {
+      nextActions.push(`${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} to verify — unlock to view`);
+    }
+    const scheduleCount = report.returnableScheduleCount ?? 0;
+    if (scheduleCount > 0) {
+      nextActions.push(`${scheduleCount} returnable schedule${scheduleCount === 1 ? "" : "s"} detected — unlock to assign owners and due dates`);
+    }
+    if (!nextActions.length) {
+      nextActions.push("Unlock the full brief to review compliance, schedules and commercial flags.");
+    }
+  } else {
 
   if (hardBlockers.length) {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
@@ -177,23 +226,32 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   if (!nextActions.length) {
     nextActions.push("Verify the closing time, lodgement instructions and returnables against the original RFT.");
   }
+  }
 
-  const canBidOk = hardBlockers.length === 0;
+  const canBidOk = hardBlockerCount === 0;
   const canBidClear = canBidOk && openMandatoryChecks === 0;
   return {
     canBidOk,
     canBidClear,
-    canBidMessage: !canBidOk
-      ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
-      : canBidClear
-        ? "No submission blockers found"
-        : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
+    canBidMessage: report.preview
+      ? !canBidOk
+        ? `${hardBlockerCount} hard submission blocker${hardBlockerCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`
+        : openMandatoryChecks > 0
+          ? `${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} to verify — unlock to view`
+          : "No submission blockers found"
+      : !canBidOk
+        ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
+        : canBidClear
+          ? "No submission blockers found"
+          : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
     hardBlockers,
     openMandatoryChecks,
     shouldBid: [
       `${report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict} at ${report.score}/100`,
       `${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`,
-      `${preAward.length} pre-award gap${preAward.length === 1 ? "" : "s"} to close before award`,
+      report.preview
+        ? `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`
+        : `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} to close before award`,
       `Contract form: ${contractForm(report)}`,
     ],
     nextActions: nextActions.slice(0, 3),

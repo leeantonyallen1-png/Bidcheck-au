@@ -4,6 +4,7 @@ import { parseTender } from "./parser";
 import { extractPdfPages } from "./pdf-extract";
 import { buildSamplePdf } from "./sample-pdf";
 import { SAMPLE_FILE_NAME } from "./sample-rft";
+import { summaryCounts } from "./report-facts";
 import { buildReport } from "./score";
 import type { AnalysisReport, CompanyProfile, PageText, PiLevel } from "./types";
 import { DEFAULT_PROFILE } from "./types";
@@ -57,6 +58,7 @@ export async function analysePdfPack(options: {
 
 export function toPreviewReport(report: AnalysisReport): AnalysisReport {
   const closing = report.dates.find((item) => item.id === "closing") ?? null;
+  const counts = summaryCounts(report);
   return {
     ...report,
     preview: true,
@@ -71,6 +73,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     redFlags: [],
     briefing: null,
     missingDocuments: report.missingDocuments,
+    ...counts,
     summary: `${report.principal} — ${report.tenderTitle}. ${report.verdict} at ${report.score}/100.`,
   };
 }

@@ -298,7 +298,9 @@ export function ReportApp({ initialReport }: { initialReport?: AnalysisReport })
             Compliance Tally
           </div>
           {locked ? (
-            <strong>Locked</strong>
+            <strong className="nums">
+              {report.openMandatoryCheckCount ?? 0} checks · {report.preAwardGapCount ?? 0} pre-award gaps
+            </strong>
           ) : (
             <div className="tally">
               <span><i className="dot pass" />{tally.pass} Pass</span>

@@ -39,6 +39,10 @@ export function SiteFooter() {
           <a href="mailto:support@bidcheck.au">support@bidcheck.au</a>
         </p>
         <p>No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
+        <p className="footer-links">
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/terms">Terms</Link>
+        </p>
       </div>
     </footer>
   );

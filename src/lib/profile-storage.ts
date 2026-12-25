@@ -118,6 +118,10 @@ export function normalizeReport(report: AnalysisReport): AnalysisReport {
     redFlagCount: report.redFlagCount ?? report.redFlags?.length ?? 0,
     highRedFlagCount:
       report.highRedFlagCount ?? report.redFlags?.filter((flag) => flag.severity === "high").length ?? 0,
+    preAwardGapCount: report.preAwardGapCount ?? 0,
+    hardBlockerCount: report.hardBlockerCount ?? report.hardBlockers?.length ?? 0,
+    openMandatoryCheckCount: report.openMandatoryCheckCount ?? 0,
+    returnableScheduleCount: report.returnableScheduleCount ?? report.schedules?.length ?? 0,
     briefing: report.briefing ?? null,
     compliance: (report.compliance ?? []).map((item) => ({
       ...item,

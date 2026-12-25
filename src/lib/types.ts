@@ -113,6 +113,10 @@ export type AnalysisReport = {
   redFlags: RedFlag[];
   redFlagCount: number;
   highRedFlagCount: number;
+  preAwardGapCount: number;
+  hardBlockerCount: number;
+  openMandatoryCheckCount: number;
+  returnableScheduleCount: number;
   summary: string;
   briefing: EstimatorBriefing | null;
   timezoneNote: string;

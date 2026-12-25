@@ -269,7 +269,7 @@ export function HomeApp() {
               Upload the RFT pack and get a Go/No-Go brief: hard blockers, compliance gaps, returnables and commercial risks.
             </p>
             <p className="price-privacy-strip hero-strip">
-              Free sample & upload preview · A$79 single tender or A$99/mo · No GST charged · PDFs processed in memory & never stored
+              Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored
             </p>
             <ul className="trust-list">
               <li>
@@ -438,7 +438,7 @@ export function HomeApp() {
               </button>
             </div>
             <p className="price-privacy-strip">
-              Free sample & upload preview · A$79 single tender or A$99/mo · No GST charged · PDFs processed in memory & never stored
+              Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored
             </p>
             {busy ? (
               <div className="loading" role="status">
@@ -530,7 +530,7 @@ export function HomeApp() {
           <div className="billing-tools card">
             <h3>Already paid?</h3>
             <p className="muted">
-              Restore access with the checkout email and the Stripe payment confirmation from the original purchase.
+              Restore access with the email used at checkout and your Stripe receipt or payment reference.
               Need help? Email{" "}
               <a href="mailto:support@bidcheck.au">support@bidcheck.au</a>.
             </p>
@@ -540,13 +540,15 @@ export function HomeApp() {
                 inputMode="email"
                 autoComplete="email"
                 placeholder="Checkout email"
+                aria-label="Checkout email"
                 value={restoreEmail}
                 onChange={(event) => setRestoreEmail(event.target.value)}
               />
               <input
                 type="text"
                 autoComplete="off"
-                placeholder="cs_…, pi_… or receipt number"
+                placeholder="Stripe receipt or payment reference"
+                aria-label="Stripe receipt or payment reference"
                 value={restoreConfirmation}
                 onChange={(event) => setRestoreConfirmation(event.target.value)}
               />
@@ -557,6 +559,7 @@ export function HomeApp() {
                 Manage Subscription
               </button>
             </div>
+            <p className="muted restore-help">Found in your Stripe email receipt (or post-checkout confirmation).</p>
             {status?.billing === "live" && status.entitled ? (
               <p className="ok">Paid access is active on this device{status.plan ? ` · ${status.plan}` : ""}.</p>
             ) : null}
