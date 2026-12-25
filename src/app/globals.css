@@ -760,6 +760,13 @@ a.brand-by:hover {
   min-width: 0;
 }
 
+.report-tender-title {
+  margin: 0 0 8px;
+  font-family: var(--font-jakarta), sans-serif;
+  letter-spacing: -0.025em;
+  font-size: 1.35rem;
+}
+
 .report-hero h1 {
   overflow-wrap: anywhere;
 }

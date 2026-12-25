@@ -40,6 +40,7 @@ export function SiteFooter() {
         </p>
         <p>No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
         <p className="footer-links">
+          <Link href="/sample">Free Sample</Link>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
         </p>

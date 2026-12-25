@@ -14,11 +14,15 @@ const jakarta = Plus_Jakarta_Sans({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://bidcheck.au"),
-  title: "BidCheck AU by Anaxa",
+  title: "BidCheck AU | WA RFT compliance check before you price",
   description:
     "Upload any WA or Australian RFT PDF and get a Go/No-Go scorecard, mandatory compliance matrix, returnable schedules tracker, and commercial red flags in minutes.",
+  alternates: {
+    canonical: "https://bidcheck.au/",
+  },
   openGraph: {
-    title: "BidCheck AU by Anaxa",
+    title: "BidCheck AU | WA RFT compliance check before you price",
+    url: "https://bidcheck.au/",
     description:
       "Upload any WA or Australian RFT PDF and get a Go/No-Go scorecard, mandatory compliance matrix, returnable schedules tracker, and commercial red flags in minutes.",
     images: [{ url: "/og.jpg", width: 1200, height: 630, type: "image/jpeg" }],

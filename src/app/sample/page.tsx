@@ -9,14 +9,16 @@ export const dynamic = "force-dynamic";
 
 const SAMPLE_TITLE = "Free Sample WA Council RFT Report — BidCheck AU";
 const SAMPLE_DESCRIPTION =
-  "Open a free interactive BidCheck AU sample of a fictional City of Wattlebank civil and electrical RFT. See the Go/No-Go brief, compliance matrix, returnable schedules, and commercial red flags with no login.";
+  "Free sample BidCheck AU report on a fictional City of Wattlebank council RFT. Go/No-Go score, compliance matrix and red flags. No login.";
 
 export const metadata: Metadata = {
   title: SAMPLE_TITLE,
   description: SAMPLE_DESCRIPTION,
+  alternates: { canonical: "https://bidcheck.au/sample" },
   openGraph: {
     title: SAMPLE_TITLE,
     description: SAMPLE_DESCRIPTION,
+    url: "https://bidcheck.au/sample",
     images: [{ url: "/og.jpg", width: 1200, height: 630, type: "image/jpeg" }],
   },
   twitter: {
@@ -31,7 +33,7 @@ export default async function SamplePage() {
   return (
     <div className="site-shell">
       <SiteHeader />
-      <ReportApp initialReport={report} />
+      <ReportApp initialReport={report} sampleLanding />
       <SiteFooter />
     </div>
   );

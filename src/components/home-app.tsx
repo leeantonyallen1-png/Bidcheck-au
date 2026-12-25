@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -137,26 +138,6 @@ export function HomeApp() {
 
   function removeFile(name: string, size: number) {
     setFiles((current) => current.filter((file) => !(file.name === name && file.size === size)));
-  }
-
-  async function runSample() {
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/analyse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sample: true, profile }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Sample analysis failed.");
-      persistReport(data.report);
-      router.push("/report");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sample analysis failed.");
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function runUpload() {
@@ -433,9 +414,9 @@ export function HomeApp() {
               <button className="btn btn-primary" type="button" onClick={() => void runUpload()} disabled={busy}>
                 {files.length ? "Check my tender →" : "Check my tender"}
               </button>
-              <button className="btn btn-secondary" type="button" onClick={() => void runSample()} disabled={busy}>
+              <Link className="btn btn-secondary" href="/sample">
                 Try free sample
-              </button>
+              </Link>
             </div>
             <p className="price-privacy-strip">
               Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored

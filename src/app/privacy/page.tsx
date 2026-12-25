@@ -1,10 +1,20 @@
 import type { Metadata } from "next";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
+const PRIVACY_TITLE = "Privacy Policy — BidCheck AU";
+const PRIVACY_DESCRIPTION =
+  "How BidCheck AU, operated by Anaxa, handles tender PDFs, AI briefing notes, local browser storage, and Stripe payments.";
+
 export const metadata: Metadata = {
-  title: "Privacy Policy — BidCheck AU",
-  description:
-    "How BidCheck AU, operated by Anaxa, handles tender PDFs, AI briefing notes, local browser storage, and Stripe payments.",
+  title: PRIVACY_TITLE,
+  description: PRIVACY_DESCRIPTION,
+  alternates: { canonical: "https://bidcheck.au/privacy" },
+  openGraph: {
+    title: PRIVACY_TITLE,
+    description: PRIVACY_DESCRIPTION,
+    url: "https://bidcheck.au/privacy",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, type: "image/jpeg" }],
+  },
 };
 
 export default function PrivacyPage() {

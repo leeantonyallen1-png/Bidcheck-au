@@ -1,10 +1,20 @@
 import type { Metadata } from "next";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
+const TERMS_TITLE = "Terms of Service — BidCheck AU";
+const TERMS_DESCRIPTION =
+  "Terms of Service for BidCheck AU, a tender-screening and estimator decision-support tool operated by A.C.N. 699 029 591 PTY LTD.";
+
 export const metadata: Metadata = {
-  title: "Terms of Service — BidCheck AU",
-  description:
-    "Terms of Service for BidCheck AU, a tender-screening and estimator decision-support tool operated by A.C.N. 699 029 591 PTY LTD.",
+  title: TERMS_TITLE,
+  description: TERMS_DESCRIPTION,
+  alternates: { canonical: "https://bidcheck.au/terms" },
+  openGraph: {
+    title: TERMS_TITLE,
+    description: TERMS_DESCRIPTION,
+    url: "https://bidcheck.au/terms",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, type: "image/jpeg" }],
+  },
 };
 
 export default function TermsPage() {

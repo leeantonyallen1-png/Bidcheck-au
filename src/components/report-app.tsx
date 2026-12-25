@@ -60,7 +60,13 @@ const JUMPS = [
   { id: "flags", label: "Red Flags" },
 ];
 
-export function ReportApp({ initialReport }: { initialReport?: AnalysisReport }) {
+export function ReportApp({
+  initialReport,
+  sampleLanding = false,
+}: {
+  initialReport?: AnalysisReport;
+  sampleLanding?: boolean;
+}) {
   const seeded = initialReport ? normalizeReport(initialReport) : null;
   const [report, setReport] = useState<AnalysisReport | null>(seeded);
   const [tracker, setTracker] = useState<ScheduleTracker>({ states: {}, custom: [] });
@@ -248,7 +254,14 @@ export function ReportApp({ initialReport }: { initialReport?: AnalysisReport })
           <span className={`badge ${report.verdict}`}>
             {report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict}
           </span>
-          <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
+          {sampleLanding ? (
+            <>
+              <h1 style={{ margin: "8px 0" }}>Free sample WA council RFT report</h1>
+              <h2 className="report-tender-title">{report.tenderTitle}</h2>
+            </>
+          ) : (
+            <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
+          )}
           <p className="meta-row">
             <span>{report.principal}</span>
             {report.reference ? <span>{report.reference}</span> : null}
@@ -583,8 +596,8 @@ export function ReportApp({ initialReport }: { initialReport?: AnalysisReport })
         <section className="card anaxa-card">
           <h2>Capability and experience evidence</h2>
           <p>
-            This RFT asks for capability or experience material. Anaxa Capability Statements are a
-            fixed-price 5-day turnaround at A$1,500 WA pilot / A$1,750 standard · No GST charged.
+            This RFT asks for capability or experience material. Anaxa Capability Statements are
+            fixed-price and delivered in 5–7 business days, at A$1,500 WA pilot / A$1,750 standard · No GST charged.
           </p>
           <div className="anaxa-actions">
             <a
