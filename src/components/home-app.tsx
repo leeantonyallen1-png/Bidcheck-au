@@ -471,6 +471,9 @@ export function HomeApp() {
               <p className="muted">A checkable schedule list plus LDs, retention, AS 4000 / AS 2124 and indemnity warnings.</p>
             </article>
           </div>
+          <p className="muted" style={{ marginTop: 16 }}>
+            <Link href="/wa-rft-compliance-checklist">WA RFT Checklist</Link>
+          </p>
         </div>
       </section>
 

@@ -657,7 +657,238 @@ a.brand-by:hover {
 
 .footer-links {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
+}
+
+.guide {
+  padding: 28px 0 64px;
+}
+
+.guide-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.guide-crumb a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.guide h1,
+.guide h2,
+.guide h3 {
+  font-family: var(--font-jakarta), sans-serif;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.guide-hero,
+.guide-section.card,
+.guide-trap,
+.guide-faqs .card,
+.guide-close {
+  padding: 22px;
+}
+
+.guide-hero h1 {
+  margin: 8px 0 14px;
+  font-size: clamp(1.8rem, 4vw, 2.7rem);
+  line-height: 1.12;
+}
+
+.guide p,
+.guide li {
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.guide-hero p,
+.guide-section > p,
+.guide-section.card p,
+.guide-trap p,
+.guide-faqs p {
+  max-width: 72ch;
+}
+
+.guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+  margin: 18px 0 8px;
+}
+
+.guide-text-link,
+.guide a {
+  color: var(--ink);
+}
+
+.guide a.btn-primary {
+  color: white;
+}
+
+.guide a.btn-secondary {
+  color: var(--ink);
+}
+
+.guide-text-link,
+.guide-inline-links a,
+.guide-faqs a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.guide-byline {
+  margin: 12px 0 0;
+  font-size: 0.92rem;
+}
+
+.guide-section {
+  margin-top: 28px;
+}
+
+.guide-section > h2,
+.guide-section.card h2 {
+  margin: 0 0 12px;
+  font-size: clamp(1.35rem, 2.4vw, 1.7rem);
+}
+
+.guide-traps,
+.guide-faqs {
+  display: grid;
+  gap: 14px;
+}
+
+.guide-trap-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.guide-trap-head svg {
+  color: var(--amber);
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.guide-trap h3,
+.guide-faqs h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.guide-check-label {
+  margin: 12px 0 6px;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.guide-trap ul,
+.guide-section.card ul {
+  margin: 0;
+  padding-left: 1.15rem;
+}
+
+.guide-table-wrap {
+  overflow-x: auto;
+  padding: 0;
+}
+
+.guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+}
+
+.guide-table th,
+.guide-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  color: var(--ink);
+}
+
+.guide-table th {
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: #f8fafc;
+}
+
+.guide-table td:last-child,
+.guide-table th:last-child {
+  text-align: center;
+  width: 72px;
+}
+
+.guide-inline-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+@media (max-width: 720px) {
+  .guide-hero,
+  .guide-section.card,
+  .guide-trap,
+  .guide-faqs .card,
+  .guide-close {
+    padding: 16px;
+  }
+
+  .guide-actions .btn {
+    width: 100%;
+  }
+
+  .guide-table {
+    min-width: 0;
+  }
+
+  .guide-table thead {
+    display: none;
+  }
+
+  .guide-table,
+  .guide-table tbody,
+  .guide-table tr,
+  .guide-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .guide-table tr {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .guide-table td {
+    padding: 4px 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .guide-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 0.78rem;
+    margin-bottom: 2px;
+  }
+
+  .guide-table td:last-child,
+  .guide-table th:last-child {
+    text-align: left;
+    width: auto;
+  }
 }
 
 .legal {

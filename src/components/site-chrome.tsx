@@ -41,6 +41,7 @@ export function SiteFooter() {
         <p>No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
         <p className="footer-links">
           <Link href="/sample">Free Sample</Link>
+          <Link href="/wa-rft-compliance-checklist">WA RFT Checklist</Link>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
         </p>
