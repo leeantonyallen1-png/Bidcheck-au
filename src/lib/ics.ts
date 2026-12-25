@@ -15,7 +15,12 @@ const TZID: Record<string, string> = {
 const SAMPLE_ICS_NOTE = "FICTIONAL SAMPLE / DEMO TENDER — DO NOT DIARY AS A LIVE COUNCIL DEADLINE.";
 
 function sampleSummary(report: AnalysisReport, summary: string): string {
-  return report.fictionalSample || report.source === "sample" ? `[SAMPLE] ${summary}` : summary;
+  const provisional =
+    report.incompletePack || report.missingDocuments?.references.some((item) => /addendum/i.test(item))
+      ? "[PROVISIONAL — MISSING ADDENDUM] "
+      : "";
+  const sample = report.fictionalSample || report.source === "sample" ? "[SAMPLE] " : "";
+  return `${provisional}${sample}${summary}`;
 }
 
 function sampleDescription(report: AnalysisReport, description: string): string {

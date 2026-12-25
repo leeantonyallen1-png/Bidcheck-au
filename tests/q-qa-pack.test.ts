@@ -7,7 +7,7 @@ import { analysePdfPack, analyseSample } from "../src/lib/analyse";
 import { complianceCsv } from "../src/lib/csv";
 import { buildExecutivePdf } from "../src/lib/executive-pdf";
 import { buildTenderIcs } from "../src/lib/ics";
-import { bidMeetingSummary, formatCitation } from "../src/lib/report-facts";
+import { bidDecisionBrief, bidMeetingSummary, formatCitation } from "../src/lib/report-facts";
 import type { AnalysisReport } from "../src/lib/types";
 
 const FIXTURE_DIR = path.join(process.cwd(), "tests/fixtures/q-qa-pack");
@@ -123,8 +123,22 @@ describe("Q QA multi-file pack", () => {
     assert.equal(unfoldedIcs.includes("20270219"), false);
     assert.match(unfoldedIcs, /VERIFY AGAINST MISSING ADDENDUM BEFORE LODGEMENT/);
     assert.match(unfoldedIcs, /Addendum-1-Fictional\.pdf/);
-    assert.equal(pdfText.includes("19 February 2027"), false);
-    assert.equal(csv.includes("19 February 2027"), false);
+    const nextActions = bidDecisionBrief(report).nextActions.join("\n");
+    assert.match(nextActions, /Professional Indemnity to \$5 million before tender submission/);
+    assert.match(nextActions, /Public Liability to \$20 million before contract award/);
+    const piAction = bidDecisionBrief(report).nextActions.find((item) => item.startsWith("Confirm or increase Professional Indemnity")) ?? "";
+    const plAction = bidDecisionBrief(report).nextActions.find((item) => item.startsWith("Increase Public Liability")) ?? "";
+    assert.match(piAction, /before tender submission/);
+    assert.equal(/before contract award/.test(piAction), false);
+    assert.match(plAction, /before contract award/);
+    assert.equal(/before tender submission/.test(plAction), false);
+    assert.equal(nextActions.includes("PL to $20 million / PI to $5 million before contract award"), false);
+
+    assert.match(unfoldedIcs, /SUMMARY:\[PROVISIONAL — MISSING ADDENDUM\] /);
+    assert.match(csv, /19 February 2027/);
+    assert.match(csv, /Superseded by Addendum 1/);
+    assert.match(pdfText, /19 February 2027/);
+    assert.match(pdfText, /Superseded by Addendum 1/);
 
     const source = [
       "Tender closing Monday 22 February 2027 at 2:00 PM AWST.",
@@ -155,5 +169,21 @@ describe("Q QA multi-file pack", () => {
     assert.equal(under.hardBlockerOverride, false);
     assert.equal(under.compliance.find((item) => item.id === "pl")?.findingClass, "pre_award");
     assert.equal(under.compliance.find((item) => item.id === "pi")?.findingClass, "pre_award");
+
+    const uninsured = await analyseSample({
+      publicLiability: "none",
+      professionalIndemnity: "none",
+      workersComp: false,
+    });
+    assert.equal(uninsured.verdict, "NO-GO");
+    assert.equal(uninsured.score, 14);
+    assert.equal(uninsured.hardBlockerOverride, true);
+    const pl = uninsured.compliance.find((item) => item.id === "pl");
+    const wc = uninsured.compliance.find((item) => item.id === "wc");
+    assert.match(pl?.detail ?? "", /commercial\/statutory NO-GO/);
+    assert.match(pl?.detail ?? "", /before award/);
+    assert.equal(/required at tender lodgement|at submission/i.test(pl?.detail ?? ""), false);
+    assert.match(wc?.detail ?? "", /commercial\/statutory NO-GO/);
+    assert.match(wc?.detail ?? "", /before award/);
   });
 });

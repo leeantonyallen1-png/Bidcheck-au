@@ -1475,6 +1475,37 @@ table.matrix td {
   margin-top: 16px;
 }
 
+.sample-score-shimmer {
+  display: none;
+  padding: 28px 0 12px;
+}
+
+html[data-sample-pending="1"] .sample-score-shimmer {
+  display: block;
+}
+
+html[data-sample-pending="1"] .sample-report-body {
+  display: none;
+}
+
+.sample-shimmer-bar {
+  height: 14px;
+  margin-top: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e2e8f0 0%, #f8fafc 50%, #e2e8f0 100%);
+  background-size: 200% 100%;
+  animation: sample-shimmer 1.2s ease-in-out infinite;
+}
+
+.sample-shimmer-bar.short {
+  width: 46%;
+}
+
+@keyframes sample-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
 .sample-banner {
   margin: 0 0 16px;
   padding: 10px 14px;

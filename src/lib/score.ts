@@ -116,7 +116,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
       } else if (held === 0) {
         status = "missing";
         findingClass = "hard_blocker";
-        detail = `Holding zero Public Liability is a non-starter for WA council and civil tenders, even when certificates are checked before award. The RFT requires $${needed} million.`;
+        detail = req.publicLiabilityStage === "pre_award"
+          ? `Zero baseline Public Liability cover — while the RFT checks certificates before award, operating without any baseline Public Liability is a commercial/statutory NO-GO for WA council tenders. The RFT requires $${needed} million.`
+          : `Zero baseline Public Liability cover is a commercial/statutory NO-GO for WA council tenders. The RFT requires $${needed} million at tender lodgement.`;
       } else if (req.publicLiabilityStage === "pre_award") {
         status = "check";
         detail = `Increase PL to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum. This is a remediable Pre-Award Gap, not a lodgement gate.`;
@@ -127,7 +129,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     } else if (held === 0) {
       status = "missing";
       findingClass = "hard_blocker";
-      detail = "Holding zero Public Liability is a non-starter for WA council and civil tenders, even when certificates are checked before award.";
+      detail =
+        "Zero baseline Public Liability cover — while the RFT checks certificates before award, operating without any baseline Public Liability is a commercial/statutory NO-GO for WA council tenders.";
     }
     items.push(
       item({
@@ -159,7 +162,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
           ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
-          : `Holding zero statutory Workers' Compensation is a non-starter for WA council and civil tenders, even when certificates are checked before award.${actNote}`,
+          : req.workersCompStage === "pre_award"
+            ? `Zero baseline Workers' Compensation cover — while the RFT checks certificates before award, operating without any statutory Workers' Compensation is a commercial/statutory NO-GO for WA council tenders.${actNote}`
+            : `Zero baseline Workers' Compensation cover is a commercial/statutory NO-GO for WA council tenders.${actNote}`,
         citation: req.workersCompCitation,
       }),
     );

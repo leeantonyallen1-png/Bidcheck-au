@@ -1,4 +1,4 @@
-import { formatCitation } from "./report-facts";
+import { formatCitation, supersededExportLabel } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
@@ -71,7 +71,8 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   if (closing) {
     extra.push("", "Controlling closing date", `${closing.value}${closing.timezone ? ` ${closing.timezone}` : ""}`);
     if (closing.citation) extra.push(formatCitation(closing.citation, multiFile));
-    if (closing.supersededBy) extra.push(`Superseded by ${closing.supersededBy}`);
+    const superseded = supersededExportLabel(closing);
+    if (superseded) extra.push(superseded);
     if (closing.verificationWarning) extra.push(closing.verificationWarning);
   }
   const body = [...lines, "", "Returnable schedules", ...scheduleLines, ...extra].join("\r\n");

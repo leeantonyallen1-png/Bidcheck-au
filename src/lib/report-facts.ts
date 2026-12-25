@@ -188,21 +188,17 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   if (hardBlockers.length) {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
   }
-  const preAwardInsurance = report.compliance.filter(
-    (item) =>
-      item.findingClass === "pre_award" &&
-      (item.id === "pl" || item.id === "pi") &&
-      item.status !== "pass" &&
-      item.status !== "missing",
-  );
-  if (preAwardInsurance.length) {
-    const pl = report.compliance.find((item) => item.id === "pl");
-    const pi = report.compliance.find((item) => item.id === "pi");
-    const bits = [
-      pl && pl.status !== "pass" ? pl.requirement.replace("Public Liability ", "PL to ") : null,
-      pi && pi.status !== "pass" ? pi.requirement.replace("Professional Indemnity ", "PI to ") : null,
-    ].filter(Boolean);
-    if (bits.length) nextActions.push(`Increase ${bits.join(" / ")} before contract award.`);
+  for (const item of report.compliance) {
+    if (item.status === "pass") continue;
+    if (item.findingClass === "hard_blocker" && (item.id === "pl" || item.id === "pi" || item.id === "wc")) {
+      nextActions.push(submissionInsuranceAction(item));
+    }
+  }
+  for (const item of report.compliance) {
+    if (item.status === "pass" || item.status === "missing") continue;
+    if (item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi")) {
+      nextActions.push(preAwardInsuranceAction(item));
+    }
   }
   if (report.missingDocuments) {
     nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
@@ -258,8 +254,44 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
         : `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} to close before award`,
       `Contract form: ${contractForm(report)}`,
     ],
-    nextActions: nextActions.slice(0, 3),
+    nextActions: nextActions.slice(0, 4),
   };
+}
+
+function submissionInsuranceAction(item: AnalysisReport["compliance"][number]): string {
+  if (item.id === "pi") {
+    const limit = item.requirement.replace("Professional Indemnity ", "");
+    return `Confirm or increase Professional Indemnity to ${limit} before tender submission (mandatory lodgement gate).`;
+  }
+  if (item.id === "pl") {
+    const limit = item.requirement.replace("Public Liability ", "");
+    return `Confirm or increase Public Liability to ${limit} before tender submission (mandatory lodgement gate).`;
+  }
+  return "Confirm statutory Workers' Compensation before tender submission (mandatory lodgement gate).";
+}
+
+function preAwardInsuranceAction(item: AnalysisReport["compliance"][number]): string {
+  if (item.id === "pi") {
+    const limit = item.requirement.replace("Professional Indemnity ", "");
+    return `Increase Professional Indemnity to ${limit} before contract award (remediable pre-award gap).`;
+  }
+  const limit = item.requirement.replace("Public Liability ", "");
+  return `Increase Public Liability to ${limit} before contract award (remediable pre-award gap).`;
+}
+
+export function supersededExportLabel(item: AnalysisReport["dates"][number]): string | null {
+  if (!item.supersededBy || !item.supersededValue) return null;
+  return `${supersededDateLabel(item.supersededValue)} — Superseded by ${item.supersededBy}`;
+}
+
+function supersededDateLabel(value: string): string {
+  const time = value.match(/\b(\d{1,2}:\d{2}\s*(?:AM|PM|am|pm))\b/)?.[1]?.replace(/\s+/g, " ").toUpperCase();
+  const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
+  const named = value.match(
+    /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
+  )?.[0];
+  if (named && time && zone) return `${named}, ${time} ${zone}`;
+  return shortDateLabel(value);
 }
 
 export function bidMeetingSummary(report: AnalysisReport): string {

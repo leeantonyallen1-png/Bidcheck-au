@@ -7,6 +7,7 @@ import {
   complianceTally,
   contractForm,
   formatCitation,
+  supersededExportLabel,
   highRedFlagCount,
 } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
@@ -124,9 +125,8 @@ export async function buildExecutivePdf(
     report.dates.forEach((item) => {
       writer.paragraph(`${item.label}: ${item.value}${item.timezone ? ` (${item.timezone})` : ""}`);
       if (item.calendarNote) writer.muted(item.calendarNote);
-      if (item.supersededBy) {
-        writer.muted(`Superseded by ${item.supersededBy}`);
-      }
+      const superseded = supersededExportLabel(item);
+      if (superseded) writer.muted(superseded);
       if (item.verificationWarning) writer.muted(item.verificationWarning);
       writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });

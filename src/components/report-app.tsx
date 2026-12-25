@@ -94,7 +94,10 @@ export function ReportApp({
 
     if (!sampleLanding) return;
     const profile = loadProfile();
-    if (JSON.stringify(profile) === JSON.stringify(DEFAULT_PROFILE)) return;
+    if (JSON.stringify(profile) === JSON.stringify(DEFAULT_PROFILE)) {
+      document.documentElement.removeAttribute("data-sample-pending");
+      return;
+    }
     void fetch("/api/analyse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -110,7 +113,10 @@ export function ReportApp({
         setVerification(loadVerificationRecord(next.id));
         setRecent(loadRecentReports());
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        document.documentElement.removeAttribute("data-sample-pending");
+      });
   }, [initialReport, sampleLanding]);
 
   const schedules = useMemo(() => (report ? trackedSchedules(report, tracker) : []), [report, tracker]);
