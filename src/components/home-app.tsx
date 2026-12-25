@@ -18,6 +18,7 @@ import {
   saveProfile,
   type RecentReport,
 } from "@/lib/profile-storage";
+import { savePendingPack } from "@/lib/pending-pack";
 import {
   DEFAULT_PROFILE,
   type CompanyProfile,
@@ -78,6 +79,7 @@ export function HomeApp() {
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [restoreEmail, setRestoreEmail] = useState("");
   const [restoreConfirmation, setRestoreConfirmation] = useState("");
+  const [aiPermitted, setAiPermitted] = useState(false);
 
   useEffect(() => {
     setProfile(loadProfile());
@@ -134,6 +136,7 @@ export function HomeApp() {
       return;
     }
     setFiles(next);
+    void savePendingPack(next, profile).catch(() => undefined);
   }
 
   function removeFile(name: string, size: number) {
@@ -145,9 +148,14 @@ export function HomeApp() {
       fileInput.current?.click();
       return;
     }
+    if (!aiPermitted) {
+      setError("Confirm the tender issuer permits external AI processing before uploading.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
+      await savePendingPack(files, profile);
       const form = new FormData();
       files.forEach((file) => form.append("files", file));
       form.set("profile", JSON.stringify(profile));
@@ -270,7 +278,9 @@ export function HomeApp() {
 
           <div className="workspace" id="workspace">
             <h2>Analyse a tender</h2>
-            <p className="muted">Up to 5 PDFs, 25 MB combined. Page-level extraction, then an AU/WA procurement read.</p>
+            <p className="muted">
+              Up to 5 PDFs, 25 MB combined. PDFs are processed in memory and never stored on our servers. When AI analysis is active, extracted tender text is sent over TLS to Anthropic solely for analysis and is not used for training.
+            </p>
             <label
               className={`dropzone ${drag ? "active" : ""}`}
               onDragOver={(event) => {
@@ -340,6 +350,7 @@ export function HomeApp() {
                         key={trade.id}
                         type="button"
                         className={`chip ${profile.tradeType === trade.id ? "on" : ""}`}
+                        aria-pressed={profile.tradeType === trade.id}
                         onClick={() => update("tradeType", trade.id)}
                       >
                         {trade.label}
@@ -387,6 +398,7 @@ export function HomeApp() {
                         key={option.id}
                         type="button"
                         className={profile.publicLiability === option.id ? "on" : ""}
+                        aria-pressed={profile.publicLiability === option.id}
                         onClick={() => update("publicLiability", option.id)}
                       >
                         {option.label}
@@ -400,6 +412,7 @@ export function HomeApp() {
                         key={option.id}
                         type="button"
                         className={profile.professionalIndemnity === option.id ? "on" : ""}
+                        aria-pressed={profile.professionalIndemnity === option.id}
                         onClick={() => update("professionalIndemnity", option.id)}
                       >
                         {option.label}
@@ -409,6 +422,22 @@ export function HomeApp() {
                 </div>
               ) : null}
             </div>
+
+            <label className="ai-consent">
+              <input
+                type="checkbox"
+                checked={aiPermitted}
+                onChange={(event) => setAiPermitted(event.target.checked)}
+              />
+              <span>
+                I confirm the tender issuer permits external AI processing of these documents (text is sent over TLS to Anthropic solely for analysis and never stored or used for training).
+              </span>
+            </label>
+            <p className="muted ai-consent-help">
+              Restricted or confidential tender?{" "}
+              <Link href="/wa-rft-compliance-checklist">Use the no-upload WA RFT Checklist</Link> or{" "}
+              <Link href="/sample">try the free sample</Link>.
+            </p>
 
             <div className="workspace-actions">
               <button className="btn btn-primary" type="button" onClick={() => void runUpload()} disabled={busy}>
@@ -443,6 +472,7 @@ export function HomeApp() {
                       {item.verdict} · {item.score}
                     </strong>
                     <span>
+                      {item.fictionalSample ? "[SAMPLE] " : ""}
                       {item.principal} — {item.title}
                       {item.preview ? " · preview" : ""}
                     </span>
@@ -563,7 +593,7 @@ export function HomeApp() {
 
 function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={`chip ${on ? "on" : ""}`} onClick={onClick}>
+    <button type="button" className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={onClick}>
       {label}
     </button>
   );

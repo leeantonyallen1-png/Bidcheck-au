@@ -73,6 +73,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     redFlags: [],
     briefing: null,
     missingDocuments: report.missingDocuments,
+    incompletePack: Boolean(report.incompletePack || report.missingDocuments),
     ...counts,
     summary: `${report.principal} — ${report.tenderTitle}. ${report.verdict} at ${report.score}/100.`,
   };

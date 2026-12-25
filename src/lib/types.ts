@@ -46,6 +46,10 @@ export type DateItem = {
   mandatory: boolean;
   citation: Citation | null;
   calendarNote?: string | null;
+  supersededValue?: string | null;
+  supersededCitation?: Citation | null;
+  supersededBy?: string | null;
+  verificationWarning?: string | null;
 };
 
 export type ComplianceItem = {
@@ -122,7 +126,14 @@ export type AnalysisReport = {
   timezoneNote: string;
   timezoneLabel: string;
   missingDocuments: MissingDocumentWarning | null;
+  incompletePack: boolean;
   disclaimer: string;
+};
+
+export type VerificationRecord = {
+  reviewer: string;
+  verifiedOn: string;
+  notes: string;
 };
 
 export type PageText = {
@@ -153,3 +164,5 @@ export const FINDING_CLASS_LABEL: Record<FindingClass, string> = {
 };
 
 export const FICTIONAL_SAMPLE_LABEL = "FICTIONAL SAMPLE TENDER — FOR DEMONSTRATION ONLY";
+export const INCOMPLETE_PACK_LABEL = "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS";
+export const MISSING_ADDENDUM_WARNING = "VERIFY AGAINST MISSING ADDENDUM BEFORE LODGEMENT";

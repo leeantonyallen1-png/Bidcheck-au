@@ -1,6 +1,7 @@
 import { parseAuDate } from "./parser";
 import { shortDateLabel } from "./report-facts";
-import type { AnalysisReport } from "./types";
+import { formatCitation } from "./report-facts";
+import { MISSING_ADDENDUM_WARNING, type AnalysisReport } from "./types";
 import type { TrackedSchedule } from "./schedule-tracker";
 
 const TZID: Record<string, string> = {
@@ -30,10 +31,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       uid: `${report.id}-closing@bidcheck.au`,
       stamp,
       summary: sampleSummary(report, `Tender Close — ${report.reference ?? "RFT"} (${report.principal})`),
-      description: sampleDescription(
-        report,
-        `${shortDateLabel(closing.value)}${closing.timezone ? ` (${closing.timezone})` : ""}`,
-      ),
+      description: sampleDescription(report, dateDescription(report, closing)),
       value: closing.value,
       timezone: closing.timezone ?? report.timezoneLabel,
       alarmHours: 24,
@@ -50,10 +48,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
         report,
         `${briefing.mandatory ? "Mandatory" : "Optional"} site briefing · ${report.reference ?? report.tenderTitle}`,
       ),
-      description: sampleDescription(
-        report,
-        `${shortDateLabel(briefing.value)}${briefing.timezone ? ` (${briefing.timezone})` : ""}`,
-      ),
+      description: sampleDescription(report, dateDescription(report, briefing)),
       value: briefing.value,
       timezone: briefing.timezone ?? report.timezoneLabel,
       alarmHours: 12,
@@ -67,10 +62,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       uid: `${report.id}-questions@bidcheck.au`,
       stamp,
       summary: sampleSummary(report, `Q&A clarification deadline · ${report.reference ?? report.tenderTitle}`),
-      description: sampleDescription(
-        report,
-        `${shortDateLabel(questions.value)}${questions.timezone ? ` (${questions.timezone})` : ""}`,
-      ),
+      description: sampleDescription(report, dateDescription(report, questions)),
       value: questions.value,
       timezone: questions.timezone ?? report.timezoneLabel,
       alarmHours: 24,
@@ -149,6 +141,18 @@ export function downloadTenderIcs(report: AnalysisReport, schedules: TrackedSche
   link.download = `bidcheck-${slug}.ics`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function dateDescription(report: AnalysisReport, item: AnalysisReport["dates"][number]): string {
+  const multiFile = (report.fileNames?.length ?? 0) > 1;
+  return [
+    `${shortDateLabel(item.value)}${item.timezone ? ` (${item.timezone})` : ""}`,
+    item.citation ? formatCitation(item.citation, multiFile) : null,
+    item.supersededBy ? `Superseded by ${item.supersededBy}` : null,
+    item.verificationWarning || (report.incompletePack ? MISSING_ADDENDUM_WARNING : null),
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function dateEvent(options: {

@@ -14,6 +14,7 @@ export type RecentReport = {
   score: number;
   analysedAt: string;
   preview: boolean;
+  fictionalSample?: boolean;
 };
 
 export function loadProfile(): CompanyProfile {
@@ -71,6 +72,7 @@ export function persistReport(report: AnalysisReport): void {
     score: report.score,
     analysedAt: report.analysedAt,
     preview: Boolean(report.preview),
+    fictionalSample: Boolean(report.fictionalSample || report.source === "sample"),
   });
   localStorage.setItem(RECENT_KEY, JSON.stringify(recent.slice(0, RECENT_LIMIT)));
 }
@@ -141,5 +143,6 @@ export function normalizeReport(report: AnalysisReport): AnalysisReport {
     fileNames: report.fileNames?.length ? report.fileNames : report.fileName ? [report.fileName] : [],
     timezoneLabel: report.timezoneLabel ?? report.timezoneNote ?? "Unstated — verify local tender timezone",
     missingDocuments: report.missingDocuments ?? null,
+    incompletePack: Boolean(report.incompletePack ?? report.missingDocuments),
   };
 }

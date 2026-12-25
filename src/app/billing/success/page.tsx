@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
+import { clearPendingPack, loadPendingPack } from "@/lib/pending-pack";
+import { persistReport } from "@/lib/profile-storage";
 
 function SuccessInner() {
   const params = useSearchParams();
+  const router = useRouter();
   const [message, setMessage] = useState("Confirming payment…");
+  const [needsReupload, setNeedsReupload] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     checkoutSessionId: string;
     paymentIntentId: string | null;
@@ -27,16 +31,41 @@ function SuccessInner() {
         setConfirmation(data.confirmation ?? { checkoutSessionId: sessionId, paymentIntentId: null, receiptNumber: null });
         setMessage(
           data.plan === "monthly"
-            ? "Monthly plan is active. You can analyse uploaded tenders."
+            ? "Monthly plan is active. Unlocking your uploaded tender pack…"
             : data.credits === 0
               ? "This single-tender payment has already been used. Buy another tender to run a new analysis."
-              : "Single-tender credit is ready. Upload your RFT to run the analysis.",
+              : "Payment confirmed. Unlocking your uploaded tender pack…",
         );
+        if (data.credits === 0 && data.plan !== "monthly") return;
+        return unlockPendingPack();
       })
       .catch((error: unknown) => {
         setMessage(error instanceof Error ? error.message : "Payment could not be confirmed.");
       });
-  }, [params]);
+
+    async function unlockPendingPack() {
+      try {
+        const pending = await loadPendingPack();
+        if (!pending) {
+          setNeedsReupload(true);
+          setMessage("Payment is confirmed, but this browser no longer has the uploaded PDFs. Re-upload the same pack to open the full report.");
+          return;
+        }
+        const form = new FormData();
+        pending.files.forEach((file) => form.append("files", file));
+        form.set("profile", JSON.stringify(pending.profile));
+        const response = await fetch("/api/analyse", { method: "POST", body: form });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "The paid analysis could not be re-run.");
+        persistReport(payload.report);
+        await clearPendingPack();
+        router.push("/report");
+      } catch (error) {
+        setNeedsReupload(true);
+        setMessage(error instanceof Error ? error.message : "The paid analysis could not be re-run. Re-upload the pack.");
+      }
+    }
+  }, [params, router]);
 
   return (
     <div className="wrap report">
@@ -55,7 +84,7 @@ function SuccessInner() {
           </div>
         ) : null}
         <Link className="btn btn-primary" href="/">
-          Return to BidCheck AU
+          {needsReupload ? "Re-upload the tender pack" : "Return to BidCheck AU"}
         </Link>
       </div>
     </div>

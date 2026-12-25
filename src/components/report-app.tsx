@@ -19,11 +19,13 @@ import { downloadExecutivePdf } from "@/lib/executive-pdf";
 import { downloadTenderIcs } from "@/lib/ics";
 import {
   loadCurrentReport,
+  loadProfile,
   loadRecentReports,
   normalizeReport,
   persistReport,
   type RecentReport,
 } from "@/lib/profile-storage";
+import { loadVerificationRecord, saveVerificationRecord } from "@/lib/verification-record";
 import {
   bidDecisionBrief,
   bidMeetingSummary,
@@ -44,12 +46,15 @@ import {
   type ScheduleTracker,
 } from "@/lib/schedule-tracker";
 import {
+  DEFAULT_PROFILE,
   FICTIONAL_SAMPLE_LABEL,
   FINDING_CLASS_LABEL,
+  INCOMPLETE_PACK_LABEL,
   type AnalysisReport,
   type ComplianceStatus,
   type FindingClass,
   type Verdict,
+  type VerificationRecord,
 } from "@/lib/types";
 
 const JUMPS = [
@@ -76,6 +81,7 @@ export function ReportApp({
   const [recent, setRecent] = useState<RecentReport[]>([]);
   const [exporting, setExporting] = useState(false);
   const [activeTab, setActiveTab] = useState("summary");
+  const [verification, setVerification] = useState<VerificationRecord>({ reviewer: "", verifiedOn: "", notes: "" });
 
   useEffect(() => {
     const parsed = initialReport ? normalizeReport(initialReport) : loadCurrentReport();
@@ -84,7 +90,28 @@ export function ReportApp({
     setReport(parsed);
     persistReport(parsed);
     setTracker(loadScheduleTracker(parsed.id));
-  }, [initialReport]);
+    setVerification(loadVerificationRecord(parsed.id));
+
+    if (!sampleLanding) return;
+    const profile = loadProfile();
+    if (JSON.stringify(profile) === JSON.stringify(DEFAULT_PROFILE)) return;
+    void fetch("/api/analyse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sample: true, profile }),
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.report) return;
+        const next = normalizeReport(data.report as AnalysisReport);
+        setReport(next);
+        persistReport(next);
+        setTracker(loadScheduleTracker(next.id));
+        setVerification(loadVerificationRecord(next.id));
+        setRecent(loadRecentReports());
+      })
+      .catch(() => undefined);
+  }, [initialReport, sampleLanding]);
 
   const schedules = useMemo(() => (report ? trackedSchedules(report, tracker) : []), [report, tracker]);
 
@@ -140,7 +167,7 @@ export function ReportApp({
     if (!report || report.preview) return;
     setExporting(true);
     try {
-      await downloadExecutivePdf(report, schedules);
+      await downloadExecutivePdf(report, schedules, verification);
     } finally {
       setExporting(false);
     }
@@ -233,12 +260,12 @@ export function ReportApp({
         </section>
       ) : null}
 
-      {report.missingDocuments ? (
-        <section className="card missing-docs-card" role="status">
-          <h2>{report.missingDocuments.title}</h2>
-          <p>{report.missingDocuments.detail}</p>
+      {report.incompletePack || report.missingDocuments ? (
+        <section className="card missing-docs-card" role="alert">
+          <h2>{INCOMPLETE_PACK_LABEL}</h2>
+          <p>{report.missingDocuments?.detail ?? "Referenced pack documents are missing. Verify them before lodgement."}</p>
           <ul className="icon-list">
-            {report.missingDocuments.references.map((reference) => (
+            {(report.missingDocuments?.references ?? []).map((reference) => (
               <li key={reference}>
                 <AlertTriangle size={16} strokeWidth={1.75} />
                 <span>{reference}</span>
@@ -402,6 +429,13 @@ export function ReportApp({
                 {item.calendarNote ? `${item.calendarNote} · ` : ""}
                 {locked ? "Page citation locked" : citeLabel(item.citation, report)}
               </div>
+              {item.supersededValue ? (
+                <div className="cite">
+                  Superseded by {item.supersededBy ?? "Addendum"}: {shortDateLabel(item.supersededValue)}
+                  {item.supersededCitation ? ` · ${citeLabel(item.supersededCitation, report)}` : ""}
+                </div>
+              ) : null}
+              {item.verificationWarning ? <div className="cite">{item.verificationWarning}</div> : null}
             </div>
           ))}
         </section>
@@ -620,6 +654,53 @@ export function ReportApp({
         </section>
       ) : null}
 
+      {!locked ? (
+        <section className="card verification-card" style={{ marginTop: 16 }}>
+          <h2>AI-Use & Human Verification Record</h2>
+          <p className="muted">
+            Record the person who checked this brief against the original RFT. Saved on this device and included in the Executive Brief PDF.
+          </p>
+          <div className="verification-grid">
+            <label>
+              Reviewer name
+              <input
+                type="text"
+                value={verification.reviewer}
+                onChange={(event) => {
+                  const next = { ...verification, reviewer: event.target.value };
+                  setVerification(next);
+                  saveVerificationRecord(report.id, next);
+                }}
+              />
+            </label>
+            <label>
+              Verification date
+              <input
+                type="date"
+                value={verification.verifiedOn}
+                onChange={(event) => {
+                  const next = { ...verification, verifiedOn: event.target.value };
+                  setVerification(next);
+                  saveVerificationRecord(report.id, next);
+                }}
+              />
+            </label>
+          </div>
+          <label>
+            Notes
+            <textarea
+              rows={3}
+              value={verification.notes}
+              onChange={(event) => {
+                const next = { ...verification, notes: event.target.value };
+                setVerification(next);
+                saveVerificationRecord(report.id, next);
+              }}
+            />
+          </label>
+        </section>
+      ) : null}
+
       {recent.length > 1 ? <RecentSwitcher recent={recent} currentId={report.id} /> : null}
 
       <p className="cite" style={{ marginTop: 18 }}>
@@ -730,6 +811,7 @@ function RecentSwitcher({ recent, currentId }: { recent: RecentReport[]; current
             {item.verdict} · {item.score}
           </strong>
           <span>
+            {item.fictionalSample ? "[SAMPLE] " : ""}
             {item.principal} — {item.title}
           </span>
         </a>

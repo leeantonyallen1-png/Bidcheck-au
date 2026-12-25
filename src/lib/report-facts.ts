@@ -89,9 +89,11 @@ export function formatCitation(
   if (!citation) return "No page citation extracted";
   const page = citation.page
     ? multiFile && citation.fileName
-      ? `${citation.fileName} · p. ${citation.page}`
+      ? `${citation.fileName} · Page ${citation.page}`
       : `Page ${citation.page}`
-    : "Page unknown";
+    : citation.fileName
+      ? citation.fileName
+      : "Page unknown";
   return citation.clause ? `${page} · ${citation.clause}` : page;
 }
 
@@ -233,17 +235,19 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   return {
     canBidOk,
     canBidClear,
-    canBidMessage: report.preview
-      ? !canBidOk
-        ? `${hardBlockerCount} hard submission blocker${hardBlockerCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`
-        : openMandatoryChecks > 0
-          ? `${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} to verify — unlock to view`
-          : "No submission blockers found"
-      : !canBidOk
-        ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
-        : canBidClear
-          ? "No submission blockers found"
-          : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
+    canBidMessage: report.incompletePack || report.missingDocuments
+      ? "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS"
+      : report.preview
+        ? !canBidOk
+          ? `${hardBlockerCount} hard submission blocker${hardBlockerCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`
+          : openMandatoryChecks > 0
+            ? `${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} to verify — unlock to view`
+            : "No submission blockers found"
+        : !canBidOk
+          ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
+          : canBidClear
+            ? "No submission blockers found"
+            : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
     hardBlockers,
     openMandatoryChecks,
     shouldBid: [
@@ -261,8 +265,13 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
 export function bidMeetingSummary(report: AnalysisReport): string {
   const close = closingFacts(report);
   const tally = complianceTally(report);
+  const multiFile = (report.fileNames?.length ?? 0) > 1;
+  const closing = report.dates.find((item) => item.id === "closing");
   const lines = [
-    "BidCheck AU — Bid meeting summary",
+    report.fictionalSample || report.source === "sample"
+      ? "[SAMPLE] BidCheck AU — Bid meeting summary"
+      : "BidCheck AU — Bid meeting summary",
+    report.incompletePack || report.missingDocuments ? "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS" : null,
     `${report.principal} · ${report.tenderTitle}`,
     report.reference ? `Reference: ${report.reference}` : null,
     report.hardBlockerOverride
@@ -271,6 +280,11 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     `Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}${
       close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
     }`,
+    closing?.citation ? `Closing source: ${formatCitation(closing.citation, multiFile)}` : null,
+    closing?.supersededValue
+      ? `Superseded by ${closing.supersededBy ?? "addendum"}: ${shortDateLabel(closing.supersededValue)}`
+      : null,
+    closing?.verificationWarning ?? null,
     `High red flags: ${highRedFlagCount(report)} · Total red flags: ${report.redFlagCount}`,
     report.preview
       ? "Full compliance, schedules and AI notes are locked on this preview."
@@ -279,6 +293,15 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     "Key reasons:",
     ...report.reasons.slice(0, 5).map((reason) => `• ${reason}`),
   ];
+  if (report.hardBlockers?.length) {
+    lines.push("", "Hard submission blockers:");
+    report.hardBlockers.forEach((blocker) => lines.push(`• ${blocker}`));
+  }
+  if (report.missingDocuments) {
+    lines.push("", "Missing pack documents:");
+    lines.push(report.missingDocuments.detail);
+    report.missingDocuments.references.forEach((reference) => lines.push(`• ${reference}`));
+  }
   if (report.briefing) {
     lines.push("", "Estimator briefing:", report.briefing.summary);
     if (report.briefing.clarificationQuestions.length) {

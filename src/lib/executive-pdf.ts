@@ -10,7 +10,13 @@ import {
   highRedFlagCount,
 } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
-import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
+import {
+  FICTIONAL_SAMPLE_LABEL,
+  FINDING_CLASS_LABEL,
+  INCOMPLETE_PACK_LABEL,
+  type AnalysisReport,
+  type VerificationRecord,
+} from "./types";
 
 const NAVY = rgb(15 / 255, 23 / 255, 42 / 255);
 const AMBER = rgb(234 / 255, 88 / 255, 12 / 255);
@@ -18,8 +24,12 @@ const OCHRE = rgb(0.769, 0.518, 0.165);
 const INK = rgb(0.102, 0.09, 0.078);
 const MUTED = rgb(0.36, 0.337, 0.306);
 
-export async function downloadExecutivePdf(report: AnalysisReport, schedules: TrackedSchedule[] = []): Promise<void> {
-  const bytes = await buildExecutivePdf(report, schedules);
+export async function downloadExecutivePdf(
+  report: AnalysisReport,
+  schedules: TrackedSchedule[] = [],
+  verification?: VerificationRecord | null,
+): Promise<void> {
+  const bytes = await buildExecutivePdf(report, schedules, verification);
   const blob = new Blob([Uint8Array.from(bytes)], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -31,7 +41,11 @@ export async function downloadExecutivePdf(report: AnalysisReport, schedules: Tr
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-export async function buildExecutivePdf(report: AnalysisReport, schedules: TrackedSchedule[] = []): Promise<Uint8Array> {
+export async function buildExecutivePdf(
+  report: AnalysisReport,
+  schedules: TrackedSchedule[] = [],
+  verification?: VerificationRecord | null,
+): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -54,10 +68,12 @@ export async function buildExecutivePdf(report: AnalysisReport, schedules: Track
     writer.muted("Hard submission blockers");
     report.hardBlockers.forEach((blocker) => writer.paragraph(`• ${blocker}`));
   }
-  if (report.missingDocuments) {
-    writer.section(report.missingDocuments.title);
-    writer.paragraph(report.missingDocuments.detail);
-    report.missingDocuments.references.forEach((reference) => writer.paragraph(`• ${reference}`));
+  if (report.incompletePack || report.missingDocuments) {
+    writer.section(INCOMPLETE_PACK_LABEL);
+    if (report.missingDocuments) {
+      writer.paragraph(report.missingDocuments.detail);
+      report.missingDocuments.references.forEach((reference) => writer.paragraph(`• ${reference}`));
+    }
   }
 
   const close = closingFacts(report);
@@ -108,6 +124,10 @@ export async function buildExecutivePdf(report: AnalysisReport, schedules: Track
     report.dates.forEach((item) => {
       writer.paragraph(`${item.label}: ${item.value}${item.timezone ? ` (${item.timezone})` : ""}`);
       if (item.calendarNote) writer.muted(item.calendarNote);
+      if (item.supersededBy) {
+        writer.muted(`Superseded by ${item.supersededBy}`);
+      }
+      if (item.verificationWarning) writer.muted(item.verificationWarning);
       writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });
 
@@ -143,6 +163,13 @@ export async function buildExecutivePdf(report: AnalysisReport, schedules: Track
       );
       writer.muted(`${formatCitation(flag.citation, multiFile)}${flag.citation?.excerpt ? ` — ${flag.citation.excerpt}` : ""}`);
     });
+  }
+
+  if (verification && (verification.reviewer || verification.verifiedOn || verification.notes)) {
+    writer.section("AI-Use and Human Verification Record");
+    writer.paragraph(`Reviewer: ${verification.reviewer || "Not recorded"}`);
+    writer.paragraph(`Verification date: ${verification.verifiedOn || "Not recorded"}`);
+    if (verification.notes) writer.paragraph(`Notes: ${verification.notes}`);
   }
 
   writer.gap(10);

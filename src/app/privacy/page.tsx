@@ -32,6 +32,7 @@ export default function PrivacyPage() {
         <p>
           Uploaded RFT PDFs are processed strictly in memory for analysis and are never stored on our servers.
           We do not keep a copy of the tender file after the analysis response is returned.
+          If you start checkout from a locked preview, the browser may keep that pending pack in IndexedDB on your device so the same files can be analysed after payment. That copy stays in your browser and is not uploaded to our servers until you continue.
         </p>
         <h2>AI briefing notes</h2>
         <p>

@@ -55,7 +55,26 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
     note,
   ]);
   const scheduleLines = [scheduleHeader, ...scheduleRows].map((row) => row.map(csvCell).join(","));
-  const body = [...lines, "", "Returnable schedules", ...scheduleLines].join("\r\n");
+  const extra: string[] = [];
+  if (report.incompletePack || report.missingDocuments) {
+    extra.push("", "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS");
+    if (report.missingDocuments) {
+      extra.push(report.missingDocuments.detail);
+      report.missingDocuments.references.forEach((reference) => extra.push(reference));
+    }
+  }
+  if (report.hardBlockers?.length) {
+    extra.push("", "Hard submission blockers");
+    report.hardBlockers.forEach((blocker) => extra.push(blocker));
+  }
+  const closing = report.dates.find((item) => item.id === "closing");
+  if (closing) {
+    extra.push("", "Controlling closing date", `${closing.value}${closing.timezone ? ` ${closing.timezone}` : ""}`);
+    if (closing.citation) extra.push(formatCitation(closing.citation, multiFile));
+    if (closing.supersededBy) extra.push(`Superseded by ${closing.supersededBy}`);
+    if (closing.verificationWarning) extra.push(closing.verificationWarning);
+  }
+  const body = [...lines, "", "Returnable schedules", ...scheduleLines, ...extra].join("\r\n");
   if (note) {
     return [`"${note}"`, body].join("\r\n");
   }

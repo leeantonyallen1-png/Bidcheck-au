@@ -39,11 +39,11 @@ export function detectMissingDocuments(
   if (!shown.length) return null;
 
   return {
-    title: "Check for missing pack documents",
+    title: "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS",
     detail:
       fileNames.length === 1
-        ? "This upload is a single PDF, but the extracted text refers to separate attachments. Confirm the addenda, volumes, annexures and returnable schedules are in the pack before you price."
-        : "The tender text refers to attachments whose file names were not among the uploaded PDFs. Confirm those documents are included before lodgement.",
+        ? "This upload is a single PDF, but the extracted text refers to separate attachments. The assessment is incomplete until the addenda, volumes, annexures and returnable schedules are checked."
+        : "The tender text refers to attachments whose file names were not among the uploaded PDFs. The assessment is incomplete. VERIFY AGAINST MISSING ADDENDUM BEFORE LODGEMENT.",
     references: shown,
   };
 }

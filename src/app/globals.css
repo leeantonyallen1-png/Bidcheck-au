@@ -1499,6 +1499,53 @@ table.matrix td {
   background: #fffbeb;
 }
 
+.ai-consent {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 14px 0 8px;
+  color: var(--ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.ai-consent input {
+  margin-top: 3px;
+}
+
+.ai-consent-help a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.verification-card label {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  font-weight: 650;
+}
+
+.verification-card input,
+.verification-card textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: white;
+}
+
+.verification-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .verification-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .finding-badge {
   display: inline-flex;
   width: fit-content;

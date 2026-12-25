@@ -29,6 +29,7 @@ export type ParsedTender = {
   schedules: ScheduleItem[];
   redFlags: RedFlag[];
   workersCompLegacyAct: boolean;
+  missingAddendum: boolean;
 };
 
 export type ExtractedRequirements = {
@@ -72,6 +73,8 @@ export type ExtractedRequirements = {
   workersCompStage: "pre_award" | "hard_blocker";
   professionalIndemnityStage: "pre_award" | "hard_blocker";
   licenceStage: "pre_award" | "hard_blocker";
+  addendumAcknowledgement: boolean;
+  addendumAcknowledgementCitation: Citation | null;
 };
 
 const MONTHS: Record<string, number> = {
@@ -117,7 +120,28 @@ export function parseTender(pages: PageText[]): ParsedTender {
     schedules: extractSchedules(pages),
     redFlags: extractRedFlags(pages, text),
     workersCompLegacyAct: requirements.workersCompLegacyAct,
+    missingAddendum: hasMissingAddendum(pages),
   };
+}
+
+export function addendumNumber(fileName?: string | null, text?: string): number {
+  const fromName = fileName?.match(/addend(?:um|a)[-_\s]*0*(\d+)/i);
+  if (fromName) return Number(fromName[1]);
+  const heading = text?.match(/\bAddendum\s+0*(\d+)\b/i);
+  if (heading && /addendum/i.test((text ?? "").slice(0, 280))) return Number(heading[1]);
+  return 0;
+}
+
+function pageRank(page: PageText): number {
+  return addendumNumber(page.fileName, page.text);
+}
+
+function hasMissingAddendum(pages: PageText[]): boolean {
+  const text = fullText(pages);
+  const referenced = [...text.matchAll(/\bAddendum\s+0*(\d+)\b/gi)].map((match) => Number(match[1]));
+  if (!referenced.length) return false;
+  const present = new Set(pages.map((page) => addendumNumber(page.fileName, page.text)).filter((value) => value > 0));
+  return referenced.some((number) => !present.has(number));
 }
 
 export function detectTimezone(text: string): DetectedTimezone {
@@ -205,6 +229,9 @@ function extractTitle(pages: PageText[], text: string): string {
     .map((line) => line.trim())
     .filter(Boolean);
 
+  const numberedTitle = text.match(/\bRFT\s+[A-Z0-9]+(?:-[A-Z0-9]+)+\s*:\s*([^\n]{4,120})/i);
+  if (numberedTitle?.[1]) return cleanTitle(numberedTitle[1]);
+
   const labelled = cover.match(
     /Request for Tender\s*:\s*([^\n]+(?:\n(?!Deadline|Address for Delivery|Closing|RFT Number)[^\n]+){0,2})/i,
   );
@@ -254,7 +281,10 @@ function extractTitle(pages: PageText[], text: string): string {
   );
   if (named) return cleanTitle(named[1]);
   const firstLong = lines.find(
-    (line) => line.length > 28 && line.length < 140 && !/request for tender|page \d|deadline:/i.test(line),
+    (line) =>
+      line.length > 28 &&
+      line.length < 140 &&
+      !/request for tender|page \d|deadline:|fictional qa test|not a live tender/i.test(line),
   );
   return firstLong ? cleanTitle(firstLong) : "Untitled Request for Tender";
 }
@@ -293,6 +323,13 @@ function extractPrincipal(pages: PageText[], text: string): string {
     /\b((?:Main Roads|Department of|Water Corporation|Western Power|Horizon Power)[A-Za-z ]{0,40})/,
   );
   if (agency?.[1]) return tidyPrincipal(agency[1]);
+
+  const namedShire = text.match(/\b(?:for|by)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3}\s+Shire)\b/);
+  if (namedShire?.[1] && !PLACEHOLDER_PRINCIPAL.test(namedShire[1])) return tidyPrincipal(namedShire[1]);
+  const bareShire = text.match(/\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,2}\s+Shire)\b/);
+  if (bareShire?.[1] && !/^(?:the\s+)?shire$/i.test(bareShire[1]) && !PLACEHOLDER_PRINCIPAL.test(bareShire[1])) {
+    return tidyPrincipal(bareShire[1]);
+  }
   return "Principal not clearly named";
 }
 
@@ -312,21 +349,38 @@ function extractReference(text: string): string | null {
     const raw = labelled[1].replace(/\s+/g, "");
     return /^rft/i.test(raw) ? raw : `RFT ${raw}`;
   }
+  const coded = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s+[A-Z]{1,8}-\d{2,4}(?:-\d{1,4})+)\b/i);
+  if (coded?.[1]) return coded[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT)\s*/i, "$1 ");
   const dotted = text.match(/\b((?:RFT|RFQ|EOI|ITT|ATM)\s*\d{1,4}(?:[\/.-]\d{1,4}){1,3})\b/i);
   if (dotted?.[1]) return dotted[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT|ATM)\s*/i, "$1 ");
   const plain = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s?\d{2,6})\b/i);
   return plain?.[1]?.replace(/\s+/g, " ") ?? null;
 }
 
+const CLOSING_PATTERNS = [
+  /Deadline\s*:\s*[^\n]{0,90}/i,
+  /Deadline for this request is[^.\n]{0,90}/i,
+  /tenders?\s+close[sd]?\s+at[^.\n]{0,90}/i,
+  /tender closing(?: date(?: and time)?)?[:\s][^.\n]{0,90}/i,
+  /closing date(?: and time)?[:\s][^.\n]{0,90}/i,
+];
+
+const BRIEFING_PATTERNS = [
+  /does not intend to conduct a tender briefing[^.\n]{0,80}/i,
+  /non-mandatory Tender Briefing[^.\n]{0,140}/i,
+  /mandatory tender briefing[^.\n]{0,140}/i,
+  /Tender Briefing\s*\/\s*Site Inspection[^.\n]{0,160}/i,
+  /mandatory site (?:visit|inspection|meeting)[^.\n]{0,140}/i,
+  /site inspection[^.\n]{0,120}/i,
+  /tender briefing[^.\n]{0,140}/i,
+];
+
 function extractDates(pages: PageText[], timezone: string): DateItem[] {
   const items: DateItem[] = [];
-  const closing = findBestDateCitation(pages, [
-    /Deadline\s*:\s*[^\n]{0,90}/i,
-    /Deadline for this request is[^.\n]{0,90}/i,
-    /tenders?\s+close[sd]?\s+at[^.\n]{0,90}/i,
-    /tender closing(?: date(?: and time)?)?[:\s][^.\n]{0,90}/i,
-    /closing date(?: and time)?[:\s][^.\n]{0,90}/i,
-  ]);
+  const missingAddendum = hasMissingAddendum(pages);
+  const warning = missingAddendum ? "VERIFY AGAINST MISSING ADDENDUM BEFORE LODGEMENT" : null;
+  const closingChoice = controllingDateCitation(pages, CLOSING_PATTERNS);
+  const closing = closingChoice?.citation ?? null;
   items.push({
     id: "closing",
     label: "Tender closing",
@@ -337,17 +391,14 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     mandatory: true,
     citation: closing,
     calendarNote: closing ? calendarNoteFor(closing.excerpt) : null,
+    supersededValue: closingChoice?.superseded?.excerpt ? tidyDateValue(closingChoice.superseded.excerpt) : null,
+    supersededCitation: closingChoice?.superseded ?? null,
+    supersededBy: closingChoice?.supersededBy ?? null,
+    verificationWarning: warning,
   });
 
-  const briefing = findCitation(pages, [
-    /does not intend to conduct a tender briefing[^.\n]{0,80}/i,
-    /non-mandatory Tender Briefing[^.\n]{0,140}/i,
-    /mandatory tender briefing[^.\n]{0,140}/i,
-    /Tender Briefing\s*\/\s*Site Inspection[^.\n]{0,160}/i,
-    /mandatory site (?:visit|inspection|meeting)[^.\n]{0,140}/i,
-    /site inspection[^.\n]{0,120}/i,
-    /tender briefing[^.\n]{0,140}/i,
-  ]);
+  const briefingChoice = controllingDateCitation(pages, BRIEFING_PATTERNS);
+  const briefing = briefingChoice?.citation ?? null;
   if (briefing) {
     const noBriefing = /does not intend|no tender briefing|not conducting/i.test(briefing.excerpt);
     const mandatory = !noBriefing && /mandatory/i.test(briefing.excerpt) && !/non-mandatory/i.test(briefing.excerpt);
@@ -363,6 +414,12 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       mandatory,
       citation: briefing,
       calendarNote: calendarNoteFor(briefing.excerpt),
+      supersededValue: briefingChoice?.superseded?.excerpt
+        ? applyCalendarCorrection(tidyDateValue(briefingChoice.superseded.excerpt))
+        : null,
+      supersededCitation: briefingChoice?.superseded ?? null,
+      supersededBy: briefingChoice?.supersededBy ?? null,
+      verificationWarning: warning,
     });
   }
 
@@ -409,17 +466,68 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
   return items;
 }
 
+function controllingDateCitation(
+  pages: PageText[],
+  patterns: RegExp[],
+): { citation: Citation; superseded: Citation | null; supersededBy: string | null } | null {
+  const ranked = [...pages].sort((a, b) => pageRank(b) - pageRank(a));
+  const hits = patterns.flatMap((pattern) => findAllCitations(ranked, pattern, { skipToc: false }));
+  const dated = hits
+    .map((hit) => ({ hit, citation: citationFromHit(hit) }))
+    .filter((item) => parseAuDate(item.citation.excerpt));
+  if (!dated.length) {
+    const fallback = findBestDateCitation(pages, patterns);
+    return fallback ? { citation: fallback, superseded: null, supersededBy: null } : null;
+  }
+  dated.sort((a, b) => {
+    const rankDelta =
+      addendumNumber(b.citation.fileName, b.hit.pageText) - addendumNumber(a.citation.fileName, a.hit.pageText);
+    if (rankDelta) return rankDelta;
+    return 0;
+  });
+  const winner = dated[0];
+  const winnerDate = parseAuDate(winner.citation.excerpt)?.getTime() ?? null;
+  const older = dated.find((item) => {
+    const rank = addendumNumber(item.citation.fileName, item.hit.pageText);
+    const winnerRank = addendumNumber(winner.citation.fileName, winner.hit.pageText);
+    const itemDate = parseAuDate(item.citation.excerpt)?.getTime() ?? null;
+    const textDiffers = item.citation.excerpt !== winner.citation.excerpt;
+    return rank < winnerRank && itemDate !== null && (itemDate !== winnerDate || textDiffers);
+  });
+  const winnerRank = addendumNumber(winner.citation.fileName, winner.hit.pageText);
+  return {
+    citation: winner.citation,
+    superseded: older?.citation ?? null,
+    supersededBy: older && winnerRank > 0 ? `Addendum ${winnerRank}` : null,
+  };
+}
+
+function citationFromHit(hit: Citation & { index: number; pageText: string }): Citation {
+  const sentence = sentenceAt(hit.pageText, hit.index);
+  return {
+    page: hit.page,
+    clause: hit.clause,
+    excerpt: sentence || hit.excerpt,
+    fileName: hit.fileName ?? null,
+  };
+}
+
+function sentenceAt(text: string, index: number): string {
+  const startBreak = Math.max(text.lastIndexOf("\n", index), text.lastIndexOf(". ", index));
+  const start = startBreak >= 0 ? startBreak + 1 : 0;
+  const rest = text.slice(index);
+  const endRel = rest.search(/[.!?](?:\s|$)/);
+  const end = endRel >= 0 ? index + endRel + 1 : text.indexOf("\n", index);
+  const slice = text.slice(start, end >= 0 ? end : text.length);
+  return slice.replace(/\s+/g, " ").trim();
+}
+
 function findBestDateCitation(pages: PageText[], patterns: RegExp[]): Citation | null {
   const hits = patterns.flatMap((pattern) => findAllCitations(pages, pattern));
-  const dated = hits.find((hit) => parseAuDate(hit.excerpt) || parseAuDate(hit.pageText.slice(hit.index, hit.index + 160)));
+  const dated = hits.find((hit) => parseAuDate(hit.excerpt) || parseAuDate(sentenceAt(hit.pageText, hit.index)));
   const chosen = dated ?? hits[0] ?? null;
   if (!chosen) return findCitation(pages, patterns);
-  const expanded = chosen.pageText.slice(chosen.index, chosen.index + 180).replace(/\s+/g, " ").trim();
-  return {
-    page: chosen.page,
-    clause: chosen.clause,
-    excerpt: parseAuDate(expanded) ? expanded : chosen.excerpt,
-  };
+  return citationFromHit(chosen);
 }
 
 function tidyDateValue(excerpt: string): string {
@@ -547,45 +655,57 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     whiteCardCitation,
     waMention: /Western Australia|\bWA\b|AWST/i.test(text),
     workersCompLegacyAct: /Workers['’]?\s+Compensation and Injury Management Act 1981/i.test(text),
-    piRequiredForLodgement: piRequiredAtLodgement(sentenceFor(operative, /professional indemnity/i), text),
-    publicLiabilityStage: requirementStage(plCitation?.excerpt ?? "", text, "pre_award"),
-    workersCompStage: requirementStage(wcCitation?.excerpt ?? "", text, "pre_award"),
-    professionalIndemnityStage: requirementStage(piCitation?.excerpt ?? "", text, "pre_award"),
+    piRequiredForLodgement:
+      requirementStage(piCitation?.excerpt ?? "", citationPageText(operative, piCitation), "pre_award") === "hard_blocker" ||
+      piRequiredAtLodgement(sentenceFor(operative, /professional indemnity/i), citationPageText(operative, piCitation)),
+    publicLiabilityStage: requirementStage(plCitation?.excerpt ?? "", citationPageText(operative, plCitation), "pre_award"),
+    workersCompStage: requirementStage(wcCitation?.excerpt ?? "", citationPageText(operative, wcCitation), "pre_award"),
+    professionalIndemnityStage: requirementStage(piCitation?.excerpt ?? "", citationPageText(operative, piCitation), "pre_award"),
     licenceStage: requirementStage(
       `${elecCitation?.excerpt ?? ""} ${plumbCitation?.excerpt ?? ""} ${builderCitation?.excerpt ?? ""} ${licencesCitation?.excerpt ?? ""}`,
-      text,
+      citationPageText(operative, elecCitation ?? plumbCitation ?? builderCitation ?? licencesCitation),
       "pre_award",
     ),
+    addendumAcknowledgement: Boolean(acknowledgementCitation(operative)),
+    addendumAcknowledgementCitation: acknowledgementCitation(operative),
   };
 }
 
+function citationPageText(pages: PageText[], citation: Citation | null): string {
+  if (!citation) return "";
+  const page = pages.find(
+    (item) => item.page === citation.page && (!citation.fileName || item.fileName === citation.fileName),
+  );
+  return page?.text ?? citation.excerpt;
+}
+
+function acknowledgementCitation(pages: PageText[]): Citation | null {
+  return findCitation(pages, [
+    /signed acknowledgements? of (?:every |each )?addend(?:um|a)[^.\n]{0,80}/i,
+    /acknowledg(?:e)?ment of (?:every |each |Addendum\s+\d+)?addend(?:um|a)?[^.\n]{0,80}/i,
+    /return signed acknowledg(?:e)?ment of Addendum\s+\d+[^.\n]{0,40}/i,
+  ]);
+}
+
+const SUBMISSION_STAGE =
+  /at submission|with tender submission|at lodgement|at tender lodgement|required to submit|mandatory with tender|at tender submission|required at submission|mandatory at submission|mandatory at lodgement|required with tender submission|must hold at tender close|non-conforming if omitted at close|must be lodged with the tender/i;
+
+const PRE_AWARD_STAGE =
+  /before award|prior to award|within 14 days of acceptance|prior to commencement|prior to mobilisation|prior to mobilization|upon award|on contract execution|before contract award|prior to contract execution|certificate of currency before award|not at tender submission|not at submission/i;
+
 export function requirementStage(
   clauseText: string,
-  documentText: string,
+  localContext: string,
   fallback: "pre_award" | "hard_blocker",
 ): "pre_award" | "hard_blocker" {
-  const haystack = `${clauseText} ${documentText}`;
-  const local = clauseText || documentText;
-  if (
-    /before award|prior to award|within 14 days of acceptance|prior to commencement|prior to mobilisation|prior to mobilization|upon award|on contract execution|before contract award|prior to contract execution|certificate of currency before award/i.test(
-      local,
-    )
-  ) {
-    return "pre_award";
-  }
-  if (
-    /mandatory at lodgement|required with tender submission|must hold at tender close|non-conforming if omitted at close|required at tender lodgement|must be lodged with the tender/i.test(
-      local,
-    )
-  ) {
-    return "hard_blocker";
-  }
-  if (
-    /certificate of currency before award|before award|prior to award/i.test(haystack) &&
-    /public liability|professional indemnity|workers(?:'|’)?\s+compensation/i.test(local || haystack)
-  ) {
-    return "pre_award";
-  }
+  const clause = clauseText.trim();
+  const local = `${clause} ${localContext}`.trim();
+  if (clause && SUBMISSION_STAGE.test(clause) && !PRE_AWARD_STAGE.test(clause)) return "hard_blocker";
+  if (clause && PRE_AWARD_STAGE.test(clause) && !SUBMISSION_STAGE.test(clause)) return "pre_award";
+  if (SUBMISSION_STAGE.test(local) && !PRE_AWARD_STAGE.test(local)) return "hard_blocker";
+  if (PRE_AWARD_STAGE.test(local) && !SUBMISSION_STAGE.test(local)) return "pre_award";
+  if (clause && SUBMISSION_STAGE.test(clause)) return "hard_blocker";
+  if (local && PRE_AWARD_STAGE.test(local)) return "pre_award";
   return fallback;
 }
 
@@ -683,6 +803,17 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
       if (!returnableContext && !/complete and return|part\s+\d/i.test(page.text)) continue;
       add(item.name, page.page, item.name, true, page.fileName);
     }
+  }
+
+  const acknowledgement = acknowledgementCitation(operative);
+  if (acknowledgement) {
+    add(
+      "Signed acknowledgement of every issued addendum",
+      acknowledgement.page ?? 1,
+      acknowledgement.excerpt,
+      true,
+      acknowledgement.fileName ?? undefined,
+    );
   }
 
   if (found.size === 0) {

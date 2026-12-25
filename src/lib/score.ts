@@ -1,14 +1,15 @@
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
 import { daysUntilClose, summaryCounts } from "./report-facts";
-import type {
-  AnalysisReport,
-  CompanyProfile,
-  ComplianceItem,
-  ComplianceStatus,
-  FindingClass,
-  MissingDocumentWarning,
-  PiLevel,
-  Verdict,
+import {
+  INCOMPLETE_PACK_LABEL,
+  type AnalysisReport,
+  type CompanyProfile,
+  type ComplianceItem,
+  type ComplianceStatus,
+  type FindingClass,
+  type MissingDocumentWarning,
+  type PiLevel,
+  type Verdict,
 } from "./types";
 
 export function buildReport(options: {
@@ -25,7 +26,7 @@ export function buildReport(options: {
 }): AnalysisReport {
   const { parsed, profile } = options;
   const compliance = buildCompliance(parsed, profile);
-  const scored = scoreTender(parsed, profile, compliance);
+  const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
 
   return {
     id: reportId(options.fileName, parsed.reference),
@@ -64,6 +65,7 @@ export function buildReport(options: {
     timezoneNote: parsed.timezoneNote,
     timezoneLabel: parsed.timezoneLabel,
     missingDocuments: options.missingDocuments ?? null,
+    incompletePack: Boolean(options.missingDocuments),
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
@@ -173,18 +175,18 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
       if (held >= needed) {
         status = "pass";
         detail = `PASS (self-reported): Profile meets $${needed}M PI — confirm current Certificate of Currency.`;
-      } else if (req.professionalIndemnityStage === "pre_award" || !req.piRequiredForLodgement) {
+      } else if (req.professionalIndemnityStage === "hard_blocker") {
+        status = "missing";
+        detail =
+          held > 0
+            ? `Your profile shows $${held} million Professional Indemnity, below the extracted $${needed} million minimum required at submission.`
+            : `No Professional Indemnity limit is marked on your profile. The RFT requires $${needed} million at submission.`;
+      } else {
         status = "check";
         detail =
           held > 0
             ? `Increase PI to $${needed}M before contract award. Profile currently shows $${held} million, below the extracted minimum.`
             : `Increase PI to $${needed}M before contract award if design responsibility applies. No Professional Indemnity limit is marked on your profile.`;
-      } else if (held > 0) {
-        status = "missing";
-        detail = `Your profile shows $${held} million Professional Indemnity, below the extracted $${needed} million minimum required at tender lodgement.`;
-      } else {
-        status = "missing";
-        detail = `No Professional Indemnity limit is marked on your profile. The RFT requires $${needed} million at tender lodgement.`;
       }
     }
     items.push(
@@ -192,11 +194,26 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "pi",
         requirement: needed ? `Professional Indemnity $${needed} million` : "Professional Indemnity",
         category: "Insurance",
-        findingClass: req.piRequiredForLodgement ? "hard_blocker" : req.professionalIndemnityStage,
+        findingClass: req.professionalIndemnityStage === "hard_blocker" ? "hard_blocker" : "pre_award",
         status,
         detail,
         citation: req.piCitation,
         selfReported: status === "pass",
+      }),
+    );
+  }
+
+  if (req.addendumAcknowledgement) {
+    items.push(
+      item({
+        id: "addendum-ack",
+        requirement: "Signed acknowledgement of every issued addendum",
+        category: "Lodgement",
+        findingClass: "hard_blocker",
+        status: "check",
+        detail:
+          "A signed acknowledgement of every issued addendum is mandatory at submission. Attach the signed Addendum 1 acknowledgement, and any later addendum acknowledgement, with the tender.",
+        citation: req.addendumAcknowledgementCitation,
       }),
     );
   }
@@ -397,6 +414,7 @@ function scoreTender(
   parsed: ParsedTender,
   profile: CompanyProfile,
   compliance: ComplianceItem[],
+  missingDocuments: MissingDocumentWarning | null,
 ): {
   score: number;
   verdict: Verdict;
@@ -506,8 +524,16 @@ function scoreTender(
     verdict = "CONDITIONAL";
   }
 
+  if (missingDocuments) {
+    reasons.unshift(
+      `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,
+    );
+  }
+
   if (hardBlockerOverride) {
     reasons.unshift("NO-GO (Hard Blocker Override). A fatal lodgement gate is open, so this tender cannot be treated as CONDITIONAL or GO.");
+  } else if (missingDocuments) {
+    reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);
   } else if (verdict === "GO") {
     reasons.unshift("No hard eligibility blocker was found against the company profile you entered.");
   } else if (verdict === "CONDITIONAL") {
