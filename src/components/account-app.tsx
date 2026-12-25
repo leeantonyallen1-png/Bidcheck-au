@@ -1,0 +1,329 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  EMPTY_COMPANY_PROFILE,
+  credentialSummary,
+  type SavedCompanyProfile,
+} from "@/lib/account-profile";
+import { expiryLabel, expiryStatus } from "@/lib/expiry";
+import { saveProfile } from "@/lib/profile-storage";
+import { companyProfileToAnalysis } from "@/lib/account-profile";
+
+const REGIONS = [
+  "Perth Metro",
+  "Peel",
+  "South West",
+  "Pilbara",
+  "Goldfields-Esperance",
+  "Mid West",
+  "Great Southern",
+  "Kimberley",
+  "Wheatbelt",
+];
+
+const TRADES = ["civil", "electrical", "earthmoving", "plumbing", "building", "engineering", "other"];
+
+export function AccountApp() {
+  const [email, setEmail] = useState<string | null>(null);
+  const [plan, setPlan] = useState<string | null>(null);
+  const [db, setDb] = useState(true);
+  const [profile, setProfile] = useState<SavedCompanyProfile>(EMPTY_COMPANY_PROFILE);
+  const [alerts, setAlerts] = useState({ enabled: false, regions: [] as string[], trades: [] as string[], keywords: "" });
+  const [loginEmail, setLoginEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [receiptEmail, setReceiptEmail] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function refresh() {
+    const response = await fetch("/api/auth/me");
+    const data = await response.json();
+    setDb(data.db !== false);
+    if (data.signedIn) {
+      setEmail(data.email);
+      setPlan(data.plan);
+      if (data.profile) {
+        setProfile(data.profile);
+        saveProfile(companyProfileToAnalysis(data.profile));
+      }
+      if (data.alerts) setAlerts(data.alerts);
+    } else {
+      setEmail(null);
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  async function requestCode() {
+    setError(null);
+    const response = await fetch("/api/auth/request-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: loginEmail }),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error || "Could not send a sign-in code.");
+    else setMessage(data.message);
+  }
+
+  async function verifyCode() {
+    setError(null);
+    const response = await fetch("/api/auth/verify-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: loginEmail, code }),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error || "Could not verify that code.");
+    else {
+      setMessage("Signed in.");
+      await refresh();
+    }
+  }
+
+  async function stripeSignIn() {
+    setError(null);
+    const response = await fetch("/api/auth/stripe-signin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: receiptEmail, confirmation }),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error || "Stripe sign-in failed.");
+    else {
+      setMessage("Signed in with your Stripe receipt.");
+      await refresh();
+    }
+  }
+
+  async function saveCompany() {
+    setError(null);
+    const response = await fetch("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(profile),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error || "Profile could not be saved.");
+    else {
+      saveProfile(companyProfileToAnalysis(profile));
+      setMessage("Company profile saved.");
+    }
+  }
+
+  async function saveAlerts() {
+    const response = await fetch("/api/alerts", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(alerts),
+    });
+    const data = await response.json();
+    if (!response.ok) setError(data.error || "Alert preferences could not be saved.");
+    else setMessage("Weekly WA Tender Alerts preferences saved.");
+  }
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setEmail(null);
+    setMessage("Signed out.");
+  }
+
+  async function deleteAccount() {
+    if (!window.confirm("Delete this account and every saved tender, profile, and alert preference?")) return;
+    const response = await fetch("/api/auth/account", { method: "DELETE" });
+    if (response.ok) {
+      setEmail(null);
+      setMessage("Account deleted.");
+    }
+  }
+
+  return (
+    <div className="wrap account-page">
+      <p className="eyebrow">BidCheck AU</p>
+      <h1>Account</h1>
+      <p className="muted">
+        Raw RFT PDFs are processed in memory and never stored. Only your structured tender briefs and checklist progress are saved here until you delete them.
+      </p>
+      {!db ? <div className="alert">Account storage is not connected on this environment. Sample and upload preview still work without signing in.</div> : null}
+      {message ? <div className="ok">{message}</div> : null}
+      {error ? <div className="alert">{error}</div> : null}
+
+      {!email ? (
+        <div className="account-grid">
+          <section className="card">
+            <h2>Email sign-in code</h2>
+            <label>
+              Email
+              <input value={loginEmail} onChange={(event) => setLoginEmail(event.target.value)} />
+            </label>
+            <button className="btn btn-secondary" type="button" onClick={() => void requestCode()}>
+              Send 6-digit code
+            </button>
+            <label>
+              6-digit code
+              <input value={code} onChange={(event) => setCode(event.target.value)} inputMode="numeric" />
+            </label>
+            <button className="btn btn-primary" type="button" onClick={() => void verifyCode()}>
+              Verify code
+            </button>
+          </section>
+          <section className="card">
+            <h2>Stripe receipt sign-in</h2>
+            <p className="muted">Instant sign-in for paying customers. Use the checkout email and the Stripe receipt or payment reference.</p>
+            <label>
+              Checkout email
+              <input value={receiptEmail} onChange={(event) => setReceiptEmail(event.target.value)} />
+            </label>
+            <label>
+              Stripe receipt or payment reference
+              <input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+            </label>
+            <button className="btn btn-primary" type="button" onClick={() => void stripeSignIn()}>
+              Sign in with Stripe receipt
+            </button>
+          </section>
+        </div>
+      ) : (
+        <>
+          <section className="card">
+            <h2>Signed in</h2>
+            <p>{email}</p>
+            <p className="muted">{plan ? `Active plan: ${plan}` : "No active Stripe plan on this browser yet."}</p>
+            <div className="guide-actions">
+              <Link className="btn btn-secondary" href="/tenders">
+                My Tenders
+              </Link>
+              <button className="btn btn-line" type="button" onClick={() => void logout()}>
+                Sign out
+              </button>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2>Company profile</h2>
+            <div className="account-form">
+              <label>Company name<input value={profile.companyName} onChange={(event) => setProfile({ ...profile, companyName: event.target.value })} /></label>
+              <label>ABN<input value={profile.abn} onChange={(event) => setProfile({ ...profile, abn: event.target.value })} /></label>
+              <label>ACN<input value={profile.acn} onChange={(event) => setProfile({ ...profile, acn: event.target.value })} /></label>
+              <label>
+                Primary trade
+                <select value={profile.trade} onChange={(event) => setProfile({ ...profile, trade: event.target.value as SavedCompanyProfile["trade"] })}>
+                  {TRADES.map((trade) => (
+                    <option key={trade} value={trade}>{trade}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                State
+                <input value={profile.state} onChange={(event) => setProfile({ ...profile, state: event.target.value })} />
+              </label>
+              <label className="check-line">
+                <input type="checkbox" checked={profile.waBased} onChange={(event) => setProfile({ ...profile, waBased: event.target.checked })} />
+                WA-based
+              </label>
+              <label>
+                Public Liability limit
+                <select value={profile.plLimit} onChange={(event) => setProfile({ ...profile, plLimit: event.target.value as SavedCompanyProfile["plLimit"] })}>
+                  <option value="none">None</option>
+                  <option value="10m">$10M</option>
+                  <option value="20m">$20M</option>
+                  <option value="50m">$50M</option>
+                </select>
+              </label>
+              <ExpiryField label="PL expiry date" value={profile.plExpiry} onChange={(plExpiry) => setProfile({ ...profile, plExpiry })} />
+              <label>
+                Professional Indemnity limit
+                <select value={profile.piLimit} onChange={(event) => setProfile({ ...profile, piLimit: event.target.value as SavedCompanyProfile["piLimit"] })}>
+                  <option value="none">None</option>
+                  <option value="2m">$2M</option>
+                  <option value="5m">$5M</option>
+                  <option value="10m">$10M+</option>
+                </select>
+              </label>
+              <ExpiryField label="PI expiry date" value={profile.piExpiry} onChange={(piExpiry) => setProfile({ ...profile, piExpiry })} />
+              <label className="check-line">
+                <input type="checkbox" checked={profile.workersComp} onChange={(event) => setProfile({ ...profile, workersComp: event.target.checked })} />
+                WA Statutory Workers Compensation
+              </label>
+              <ExpiryField label="WC expiry date" value={profile.wcExpiry} onChange={(wcExpiry) => setProfile({ ...profile, wcExpiry })} />
+              <label>Plant / contract works<input value={profile.plantLimit} onChange={(event) => setProfile({ ...profile, plantLimit: event.target.value })} /></label>
+              <label>Licences<textarea value={profile.licencesNotes} onChange={(event) => setProfile({ ...profile, licencesNotes: event.target.value })} /></label>
+              <label className="check-line"><input type="checkbox" checked={profile.iso9001} onChange={(event) => setProfile({ ...profile, iso9001: event.target.checked })} /> ISO 9001</label>
+              <label className="check-line"><input type="checkbox" checked={profile.iso45001} onChange={(event) => setProfile({ ...profile, iso45001: event.target.checked })} /> ISO 45001</label>
+              <label className="check-line"><input type="checkbox" checked={profile.iso14001} onChange={(event) => setProfile({ ...profile, iso14001: event.target.checked })} /> ISO 14001</label>
+            </div>
+            <div className="guide-actions">
+              <button className="btn btn-primary" type="button" onClick={() => void saveCompany()}>Save company profile</button>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(credentialSummary(profile));
+                  setMessage("Pre-qual credentials copied.");
+                }}
+              >
+                Copy Pre-Qual Credentials
+              </button>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2>Weekly WA Tender Alerts</h2>
+            <p className="muted">Included with A$99/mo Unlimited — receive 1–3 curated public WA council and Tenders WA RFTs matched to your trade, region, and insurance profile every Monday.</p>
+            <label className="check-line">
+              <input type="checkbox" checked={alerts.enabled} onChange={(event) => setAlerts({ ...alerts, enabled: event.target.checked })} />
+              Weekly WA Tender Alerts
+            </label>
+            <div className="chip-row">
+              {REGIONS.map((region) => (
+                <button
+                  key={region}
+                  type="button"
+                  className={`chip ${alerts.regions.includes(region) ? "on" : ""}`}
+                  aria-pressed={alerts.regions.includes(region)}
+                  onClick={() =>
+                    setAlerts({
+                      ...alerts,
+                      regions: alerts.regions.includes(region)
+                        ? alerts.regions.filter((item) => item !== region)
+                        : [...alerts.regions, region],
+                    })
+                  }
+                >
+                  {region}
+                </button>
+              ))}
+            </div>
+            <label>
+              Scope keywords
+              <input value={alerts.keywords} onChange={(event) => setAlerts({ ...alerts, keywords: event.target.value })} />
+            </label>
+            <button className="btn btn-primary" type="button" onClick={() => void saveAlerts()}>Save alert preferences</button>
+          </section>
+
+          <section className="card">
+            <h2>Delete account</h2>
+            <p className="muted">This permanently deletes the account and cascades saved profile, tender, and alert data.</p>
+            <button className="btn btn-secondary" type="button" onClick={() => void deleteAccount()}>Delete account</button>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ExpiryField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const status = expiryLabel(expiryStatus(value));
+  return (
+    <label>
+      {label}
+      <input type="date" value={value} onChange={(event) => onChange(event.target.value)} />
+      {status ? <em className={status === "EXPIRED" ? "expiry-expired" : "expiry-soon"}>{status}</em> : null}
+    </label>
+  );
+}

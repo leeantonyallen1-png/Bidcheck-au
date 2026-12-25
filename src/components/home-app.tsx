@@ -40,6 +40,7 @@ const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
   { id: "none", label: "None" },
   { id: "10m", label: "$10M" },
   { id: "20m", label: "$20M" },
+  { id: "50m", label: "$50M" },
 ];
 
 const PI_OPTIONS: { id: PiLevel; label: string }[] = [
@@ -84,6 +85,15 @@ export function HomeApp() {
   useEffect(() => {
     setProfile(loadProfile());
     setRecent(loadRecentReports());
+    fetch("/api/auth/me")
+      .then((response) => response.json())
+      .then((data: { signedIn?: boolean; analysisProfile?: CompanyProfile }) => {
+        if (data.signedIn && data.analysisProfile) {
+          setProfile(data.analysisProfile);
+          saveProfile(data.analysisProfile);
+        }
+      })
+      .catch(() => undefined);
     fetch("/api/status")
       .then((response) => response.json())
       .then((data: BillingStatus) => setStatus(data))
@@ -535,6 +545,7 @@ export function HomeApp() {
                 <li><Check size={16} strokeWidth={1.75} /> Unlimited uploaded RFT analyses</li>
                 <li><Check size={16} strokeWidth={1.75} /> AI briefing notes, schedules and red flags</li>
                 <li><Check size={16} strokeWidth={1.75} /> Manage the subscription from any device</li>
+                <li><Check size={16} strokeWidth={1.75} /> Weekly WA Tender Alerts and saved My Tenders workspace</li>
               </ul>
               <button className="btn btn-primary" type="button" onClick={() => void checkout("monthly")}>
                 Start monthly
@@ -602,7 +613,10 @@ function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: (
 function profileSummary(profile: CompanyProfile): string {
   const trade = TRADES.find((item) => item.id === profile.tradeType)?.label ?? "Trade";
   const location = profile.waBased ? "WA" : "Not WA";
-  const pl = profile.publicLiability === "none" ? "No PL" : `${profile.publicLiability === "20m" ? "$20M" : "$10M"} PL`;
+  const pl =
+    profile.publicLiability === "none"
+      ? "No PL"
+      : `${profile.publicLiability === "50m" ? "$50M" : profile.publicLiability === "20m" ? "$20M" : "$10M"} PL`;
   const wc = profile.workersComp ? "Workers Comp" : "No Workers Comp";
   const pi =
     profile.professionalIndemnity === "none"

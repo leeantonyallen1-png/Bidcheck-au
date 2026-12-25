@@ -38,7 +38,12 @@ export function normalizeProfile(input: Record<string, unknown> | Partial<Compan
   if (typeof raw.tradeType === "string") merged.tradeType = raw.tradeType as CompanyProfile["tradeType"];
   if (typeof raw.waBased === "boolean") merged.waBased = raw.waBased;
   if (typeof raw.regionalWa === "boolean") merged.regionalWa = raw.regionalWa;
-  if (raw.publicLiability === "none" || raw.publicLiability === "10m" || raw.publicLiability === "20m") {
+  if (
+    raw.publicLiability === "none" ||
+    raw.publicLiability === "10m" ||
+    raw.publicLiability === "20m" ||
+    raw.publicLiability === "50m"
+  ) {
     merged.publicLiability = raw.publicLiability;
   }
   const pi = raw.professionalIndemnity;

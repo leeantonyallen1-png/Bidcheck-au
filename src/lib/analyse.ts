@@ -93,7 +93,7 @@ export async function analyseSample(profile?: Partial<CompanyProfile>): Promise<
 export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial<CompanyProfile> {
   if (!input || typeof input !== "object") return {};
   const trades = new Set(["civil", "electrical", "earthmoving", "plumbing", "building", "engineering", "other"]);
-  const liability = new Set(["none", "10m", "20m"]);
+  const liability = new Set(["none", "10m", "20m", "50m"]);
   const piLevels = new Set(["none", "2m", "5m", "10m"]);
   const next: Partial<CompanyProfile> = {};
   if (typeof input.tradeType === "string" && trades.has(input.tradeType)) next.tradeType = input.tradeType;

@@ -4,10 +4,13 @@ import {
   getStripe,
   paymentConfirmationDetails,
   verifyLiveEntitlement,
+  normalizeEmail,
   type Entitlement,
   type PlanId,
 } from "@/lib/billing";
 import { allowRequest, clientKey } from "@/lib/rate-limit";
+import { dbConfigured } from "@/lib/db";
+import { createSession, sessionCookie, upsertUser } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -55,5 +58,15 @@ export async function GET(request: Request) {
     confirmation,
   });
   response.headers.append("Set-Cookie", entitlementCookie(entitlement));
+  const accountEmail = normalizeEmail(entitlement.email ?? "");
+  if (accountEmail && dbConfigured()) {
+    try {
+      const user = await upsertUser(accountEmail, entitlement.customerId ?? null);
+      const token = user ? await createSession(user.id) : null;
+      if (token) response.headers.append("Set-Cookie", sessionCookie(token));
+    } catch (error) {
+      console.error("BidCheck account sign-in after checkout failed", error instanceof Error ? error.message : "unknown error");
+    }
+  }
   return response;
 }

@@ -23,9 +23,12 @@ import {
   loadRecentReports,
   normalizeReport,
   persistReport,
+  saveProfile,
   type RecentReport,
 } from "@/lib/profile-storage";
 import { loadVerificationRecord, saveVerificationRecord } from "@/lib/verification-record";
+import { expiryLabel, expiryStatus } from "@/lib/expiry";
+import type { SavedCompanyProfile } from "@/lib/account-profile";
 import {
   bidDecisionBrief,
   bidMeetingSummary,
@@ -51,6 +54,7 @@ import {
   FINDING_CLASS_LABEL,
   INCOMPLETE_PACK_LABEL,
   type AnalysisReport,
+  type CompanyProfile,
   type ComplianceStatus,
   type FindingClass,
   type Verdict,
@@ -82,6 +86,9 @@ export function ReportApp({
   const [exporting, setExporting] = useState(false);
   const [activeTab, setActiveTab] = useState("summary");
   const [verification, setVerification] = useState<VerificationRecord>({ reviewer: "", verifiedOn: "", notes: "" });
+  const [savedTenderId, setSavedTenderId] = useState<string | null>(null);
+  const [companyProfile, setCompanyProfile] = useState<SavedCompanyProfile | null>(null);
+  const [saveNote, setSaveNote] = useState<string | null>(null);
 
   useEffect(() => {
     const parsed = initialReport ? normalizeReport(initialReport) : loadCurrentReport();
@@ -91,6 +98,53 @@ export function ReportApp({
     persistReport(parsed);
     setTracker(loadScheduleTracker(parsed.id));
     setVerification(loadVerificationRecord(parsed.id));
+
+    const tenderId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tenderId") : null;
+    if (tenderId) {
+      setSavedTenderId(tenderId);
+      void fetch(`/api/tenders/${tenderId}`)
+        .then(async (response) => {
+          const data = await response.json();
+          if (!response.ok || !data.report) return;
+          const next = normalizeReport(data.report as AnalysisReport);
+          setReport(next);
+          persistReport(next);
+          if (data.checklist) {
+            setTracker(data.checklist);
+            saveScheduleTracker(next.id, data.checklist);
+          }
+          if (data.verification) {
+            setVerification(data.verification);
+            saveVerificationRecord(next.id, data.verification);
+          }
+        })
+        .catch(() => undefined);
+    }
+    void fetch("/api/auth/me")
+      .then((response) => response.json())
+      .then((data: { signedIn?: boolean; profile?: SavedCompanyProfile; analysisProfile?: CompanyProfile }) => {
+        if (data.profile) setCompanyProfile(data.profile);
+        if (sampleLanding && data.signedIn && data.analysisProfile) {
+          saveProfile(data.analysisProfile);
+          if (JSON.stringify(data.analysisProfile) !== JSON.stringify(DEFAULT_PROFILE)) {
+            void fetch("/api/analyse", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sample: true, profile: data.analysisProfile }),
+            })
+              .then(async (response) => {
+                const payload = await response.json();
+                if (!response.ok || !payload.report) return;
+                const next = normalizeReport(payload.report as AnalysisReport);
+                setReport(next);
+                persistReport(next);
+              })
+              .catch(() => undefined)
+              .finally(() => document.documentElement.removeAttribute("data-sample-pending"));
+          }
+        }
+      })
+      .catch(() => undefined);
 
     if (!sampleLanding) return;
     const profile = loadProfile();
@@ -137,6 +191,48 @@ export function ReportApp({
     if (!report) return;
     setTracker(next);
     saveScheduleTracker(report.id, next);
+    if (savedTenderId) {
+      void fetch(`/api/tenders/${savedTenderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checklist: next }),
+      }).catch(() => undefined);
+    }
+  }
+
+  function syncVerification(next: VerificationRecord) {
+    if (!savedTenderId) return;
+    void fetch(`/api/tenders/${savedTenderId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verification: next }),
+    }).catch(() => undefined);
+  }
+
+  async function saveTender() {
+    if (!report || report.preview || report.fictionalSample) return;
+    const response = await fetch("/api/tenders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tenderId: savedTenderId,
+        report,
+        checklist: tracker,
+        verification,
+        sourceFiles: report.fileNames,
+      }),
+    });
+    const data = await response.json();
+    if (response.status === 401) {
+      window.location.href = "/account";
+      return;
+    }
+    if (!response.ok) {
+      setSaveNote(data.error || "Could not save this tender.");
+      return;
+    }
+    setSavedTenderId(data.tenderId);
+    setSaveNote(data.diff ? `Saved v${data.version}. ${data.diff}` : `Saved to My Tenders as v${data.version}.`);
   }
 
   function updateSchedule(id: string, patch: Partial<{ done: boolean; owner: string; dueDate: string }>) {
@@ -240,10 +336,16 @@ export function ReportApp({
               <Copy size={16} strokeWidth={1.75} />
               Copy Summary
             </button>
+            {report.fictionalSample ? null : (
+              <button className="btn btn-line" type="button" onClick={() => void saveTender()}>
+                Save to My Tenders
+              </button>
+            )}
           </div>
         )}
       </div>
       {copied ? <div className="ok">{copied}</div> : null}
+      {saveNote ? <div className="ok">{saveNote}</div> : null}
 
       {report.fictionalSample || report.source === "sample" ? (
         <div className="sample-banner" role="status">
@@ -525,7 +627,10 @@ export function ReportApp({
                     <td data-label="Status">
                       <span className={`status-${item.status}`}>{statusLabel(item.status, item.selfReported)}</span>
                     </td>
-                    <td data-label="Detail">{item.detail}</td>
+                    <td data-label="Detail">
+                      {item.detail}
+                      {expiryBadge(item.id, companyProfile)}
+                    </td>
                     <td data-label="Reference" className="cite">
                       {citeLabel(item.citation, report)}
                     </td>
@@ -676,6 +781,7 @@ export function ReportApp({
                   const next = { ...verification, reviewer: event.target.value };
                   setVerification(next);
                   saveVerificationRecord(report.id, next);
+                  syncVerification(next);
                 }}
               />
             </label>
@@ -688,6 +794,7 @@ export function ReportApp({
                   const next = { ...verification, verifiedOn: event.target.value };
                   setVerification(next);
                   saveVerificationRecord(report.id, next);
+                  syncVerification(next);
                 }}
               />
             </label>
@@ -701,6 +808,7 @@ export function ReportApp({
                 const next = { ...verification, notes: event.target.value };
                 setVerification(next);
                 saveVerificationRecord(report.id, next);
+                syncVerification(next);
               }}
             />
           </label>
@@ -824,6 +932,14 @@ function RecentSwitcher({ recent, currentId }: { recent: RecentReport[]; current
       ))}
     </section>
   );
+}
+
+function expiryBadge(id: string, profile: SavedCompanyProfile | null) {
+  if (!profile) return null;
+  const expiry = id === "pl" ? profile.plExpiry : id === "pi" ? profile.piExpiry : id === "wc" ? profile.wcExpiry : "";
+  const label = expiryLabel(expiryStatus(expiry));
+  if (!label) return null;
+  return <em className={label === "EXPIRED" ? "expiry-expired" : "expiry-soon"}>{label}</em>;
 }
 
 function citeLabel(

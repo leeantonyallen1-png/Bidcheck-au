@@ -7,7 +7,7 @@ export type TradeType =
   | "engineering"
   | "other";
 
-export type InsuranceLevel = "none" | "10m" | "20m";
+export type InsuranceLevel = "none" | "10m" | "20m" | "50m";
 
 export type PiLevel = "none" | "2m" | "5m" | "10m";
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AccountNav } from "@/components/account-nav";
 import { BidCheckLogo } from "@/components/bidcheck-logo";
 
 export function SiteHeader() {
@@ -11,6 +12,7 @@ export function SiteHeader() {
         <nav className="top-links">
           <Link href="/#workspace">Analyse RFT</Link>
           <Link href="/#pricing">Pricing</Link>
+          <AccountNav />
           <span className="status-pill">
             <i aria-hidden="true" />
             WA & AU RFTs · PDFs never stored

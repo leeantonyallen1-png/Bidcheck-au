@@ -1669,7 +1669,8 @@ html[data-sample-pending="1"] .sample-report-body {
   .top-links {
     width: 100%;
     justify-content: flex-start;
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 10px 14px;
   }
 
   .hero {
@@ -1769,13 +1770,11 @@ html[data-sample-pending="1"] .sample-report-body {
 
 @media (max-width: 420px) {
   .top-links {
-    gap: 10px;
+    gap: 8px 10px;
   }
 
   .status-pill {
-    font-size: 0.66rem;
-    padding: 5px 7px;
-    gap: 6px;
+    display: none;
   }
 
   .profile-bar {
@@ -1809,4 +1808,91 @@ html[data-sample-pending="1"] .sample-report-body {
   .report { padding: 0; }
   .card,
   .report-hero { break-inside: avoid; box-shadow: none; }
+}
+
+.account-page {
+  padding: 28px 0 64px;
+  display: grid;
+  gap: 16px;
+}
+
+.account-page h1,
+.account-page h2 {
+  font-family: var(--font-jakarta), sans-serif;
+  letter-spacing: -0.025em;
+}
+
+.account-page h1 {
+  margin: 8px 0 0;
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+}
+
+.account-page .card {
+  padding: 18px;
+}
+
+.account-page .btn {
+  margin-top: 10px;
+  width: fit-content;
+}
+
+.account-grid,
+.tender-list,
+.account-form {
+  display: grid;
+  gap: 14px;
+}
+
+.account-form {
+  grid-template-columns: 1fr 1fr;
+}
+
+.account-page label {
+  display: grid;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.account-page input,
+.account-page select,
+.account-page textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: white;
+  font-weight: 450;
+}
+
+.check-line {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.expiry-expired,
+.expiry-soon {
+  display: inline-flex;
+  margin-left: 8px;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.expiry-expired {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.expiry-soon {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+@media (max-width: 720px) {
+  .account-form {
+    grid-template-columns: 1fr;
+  }
 }

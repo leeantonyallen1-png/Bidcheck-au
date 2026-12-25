@@ -1010,6 +1010,7 @@ function firstActiveCitation(pages: PageText[], patterns: RegExp[]): Citation | 
 }
 
 export function profileLiabilityMillions(profile: CompanyProfile): number {
+  if (profile.publicLiability === "50m") return 50;
   if (profile.publicLiability === "20m") return 20;
   if (profile.publicLiability === "10m") return 10;
   return 0;

@@ -45,6 +45,13 @@ export default function PrivacyPage() {
           BidCheck AU uses browser <code>localStorage</code> to hold recent reports and checklist progress
           locally on your device. That information stays in your browser unless you clear it.
         </p>
+        <h2>Saved account data</h2>
+        <p>
+          If you sign in, BidCheck AU stores your email, Stripe customer reference, company profile, alert preferences,
+          and structured tender briefs in PostgreSQL. Raw RFT PDFs are processed in memory and never stored. Only your
+          structured tender briefs and checklist progress are saved until you delete them. You can delete a tender or
+          the whole account from My Tenders or Account.
+        </p>
         <h2>Payments</h2>
         <p>
           Stripe processes payments securely. BidCheck AU never sees or stores card numbers.
