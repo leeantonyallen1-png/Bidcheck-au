@@ -12,12 +12,17 @@ import {
   UploadCloud,
 } from "lucide-react";
 import {
-  loadProfile,
   loadRecentReports,
   persistReport,
-  saveProfile,
   type RecentReport,
 } from "@/lib/profile-storage";
+import {
+  applyAccountProfile,
+  markSessionOverride,
+  profileSourceLabel,
+  resolveBrowserProfile,
+  type ProfileSource,
+} from "@/lib/profile-state";
 import { savePendingPack } from "@/lib/pending-pack";
 import {
   DEFAULT_PROFILE,
@@ -81,17 +86,24 @@ export function HomeApp() {
   const [restoreEmail, setRestoreEmail] = useState("");
   const [restoreConfirmation, setRestoreConfirmation] = useState("");
   const [aiPermitted, setAiPermitted] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [profileSource, setProfileSource] = useState<ProfileSource>("default");
+  const [accountProfile, setAccountProfile] = useState<CompanyProfile | null>(null);
 
   useEffect(() => {
-    setProfile(loadProfile());
     setRecent(loadRecentReports());
+    const local = resolveBrowserProfile(false);
+    setProfile(local.profile);
+    setProfileSource(local.source);
     fetch("/api/auth/me")
       .then((response) => response.json())
-      .then((data: { signedIn?: boolean; analysisProfile?: CompanyProfile }) => {
-        if (data.signedIn && data.analysisProfile) {
-          setProfile(data.analysisProfile);
-          saveProfile(data.analysisProfile);
-        }
+      .then((data: { signedIn?: boolean; analysisProfile?: CompanyProfile; profile?: { plLimit?: string } }) => {
+        const account = data.signedIn && data.analysisProfile ? data.analysisProfile : null;
+        setSignedIn(Boolean(data.signedIn));
+        setAccountProfile(account);
+        const resolved = resolveBrowserProfile(Boolean(data.signedIn), account);
+        setProfile(resolved.profile);
+        setProfileSource(resolved.source);
       })
       .catch(() => undefined);
     fetch("/api/status")
@@ -117,10 +129,41 @@ export function HomeApp() {
     return `${files.length} PDFs selected · ${formatSize(files.reduce((sum, file) => sum + file.size, 0))}`;
   }, [files]);
 
+  async function saveSessionToAccount() {
+    const current = await fetch("/api/profile").then((response) => response.json());
+    const saved = current.profile ?? {};
+    const response = await fetch("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...saved,
+        trade: profile.tradeType,
+        waBased: profile.waBased,
+        plLimit: profile.publicLiability,
+        piLimit: profile.professionalIndemnity,
+        workersComp: profile.workersComp,
+        iso9001: profile.iso9001,
+        iso45001: profile.iso45001,
+      }),
+    });
+    if (!response.ok) return;
+    applyAccountProfile(profile);
+    setAccountProfile(profile);
+    setProfileSource("account");
+  }
+
+  function resetToAccountProfile() {
+    if (!accountProfile) return;
+    applyAccountProfile(accountProfile);
+    setProfile(accountProfile);
+    setProfileSource("account");
+  }
+
   function update<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
     setProfile((current) => {
       const next = { ...current, [key]: value };
-      saveProfile(next);
+      markSessionOverride(next, signedIn);
+      setProfileSource(signedIn ? "session" : "local");
       return next;
     });
   }
@@ -349,9 +392,23 @@ export function HomeApp() {
                 onClick={() => setProfileOpen((open) => !open)}
                 aria-expanded={profileOpen}
               >
-                <span>{profileSummary(profile)}</span>
+                <span>
+                  <strong className="profile-source">{profileSourceLabel(profileSource)}</strong>
+                  {" · "}
+                  {profileSummary(profile)}
+                </span>
                 <em>{profileOpen ? "Hide" : "Edit"}</em>
               </button>
+              {signedIn && profileSource === "session" ? (
+                <p className="profile-override-actions">
+                  <button type="button" onClick={() => void saveSessionToAccount()}>
+                    Save to account
+                  </button>
+                  <button type="button" onClick={() => resetToAccountProfile()}>
+                    Reset to saved account profile
+                  </button>
+                </p>
+              ) : null}
               {profileOpen ? (
                 <div className="profile-panel">
                   <div className="chip-row">

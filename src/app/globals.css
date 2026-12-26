@@ -432,6 +432,39 @@ a.brand-by:hover {
   margin-top: 14px;
 }
 
+.profile-source,
+.profile-source-pill {
+  font-weight: 750;
+}
+
+.profile-source-pill {
+  display: inline-flex;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+
+.profile-override-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0 0;
+}
+
+.profile-override-actions button {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .profile-bar {
   width: 100%;
   min-width: 0;

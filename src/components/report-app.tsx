@@ -19,16 +19,23 @@ import { downloadExecutivePdf } from "@/lib/executive-pdf";
 import { downloadTenderIcs } from "@/lib/ics";
 import {
   loadCurrentReport,
-  loadProfile,
   loadRecentReports,
   normalizeReport,
   persistReport,
-  saveProfile,
   type RecentReport,
 } from "@/lib/profile-storage";
 import { loadVerificationRecord, saveVerificationRecord } from "@/lib/verification-record";
 import { expiryLabel, expiryStatus } from "@/lib/expiry";
 import type { SavedCompanyProfile } from "@/lib/account-profile";
+import {
+  applyAccountProfile,
+  cacheAccountProfile,
+  profileSourceLabel,
+  profileSummaryLine,
+  readBrowserProfileState,
+  resolveBrowserProfile,
+  type ProfileSource,
+} from "@/lib/profile-state";
 import {
   bidDecisionBrief,
   bidMeetingSummary,
@@ -91,6 +98,8 @@ export function ReportApp({
   const [companyProfile, setCompanyProfile] = useState<SavedCompanyProfile | null>(null);
   const [saveNote, setSaveNote] = useState<string | null>(null);
   const [sampleSettled, setSampleSettled] = useState(!sampleLanding);
+  const [activeProfileSource, setActiveProfileSource] = useState<ProfileSource>("default");
+  const [activeProfileSummary, setActiveProfileSummary] = useState<CompanyProfile | null>(null);
 
   useEffect(() => {
     const parsed = initialReport ? normalizeReport(initialReport) : loadCurrentReport();
@@ -136,7 +145,8 @@ export function ReportApp({
   }, [initialReport, sampleLanding]);
 
   async function settleSampleProfile() {
-    let profile = loadProfile();
+    let signedIn = false;
+    let accountProfile: CompanyProfile | null = null;
     try {
       const response = await fetch("/api/auth/me");
       const data = (await response.json()) as {
@@ -144,14 +154,19 @@ export function ReportApp({
         profile?: SavedCompanyProfile;
         analysisProfile?: CompanyProfile;
       };
+      signedIn = Boolean(data.signedIn);
       if (data.profile) setCompanyProfile(data.profile);
       if (data.signedIn && data.analysisProfile) {
-        profile = data.analysisProfile;
-        saveProfile(profile);
+        accountProfile = data.analysisProfile;
+        cacheAccountProfile(data.analysisProfile);
       }
     } catch {
       // Signed-out sample visits keep the locally saved profile.
     }
+    const resolved = resolveBrowserProfile(signedIn, accountProfile);
+    const profile = resolved.profile;
+    setActiveProfileSource(resolved.source);
+    setActiveProfileSummary(profile);
 
     if (JSON.stringify(profile) !== JSON.stringify(DEFAULT_PROFILE)) {
       try {
@@ -410,8 +425,28 @@ export function ReportApp({
             <>
               <h1 style={{ margin: "8px 0" }}>Free sample WA council RFT report</h1>
               <h2 className="report-tender-title">{report.tenderTitle}</h2>
+              <p className="profile-source-pill">
+                {profileSourceLabel(activeProfileSource)}
+                {activeProfileSummary ? ` · ${profileSummaryLine(activeProfileSummary)}` : ""}
+              </p>
+              {activeProfileSource === "session" ? (
+                <p className="profile-override-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const account = readBrowserProfileState().accountProfile;
+                      if (!account) return;
+                      applyAccountProfile(account);
+                      window.location.reload();
+                    }}
+                  >
+                    Reset to saved account profile
+                  </button>
+                </p>
+              ) : null}
             </>
-          ) : (
+          ) : null}
+          {sampleLanding ? null : (
             <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
           )}
           <p className="meta-row">

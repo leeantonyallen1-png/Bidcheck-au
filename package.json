@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/q-qa-pack.test.ts tests/priority3.test.ts"
+    "test": "tsx --test tests/q-qa-pack.test.ts tests/priority3.test.ts tests/profile-precedence.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

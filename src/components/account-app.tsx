@@ -8,7 +8,7 @@ import {
   type SavedCompanyProfile,
 } from "@/lib/account-profile";
 import { expiryLabel, expiryStatus } from "@/lib/expiry";
-import { saveProfile } from "@/lib/profile-storage";
+import { applyAccountProfile, cacheAccountProfile, clearAccountTiedState } from "@/lib/profile-state";
 import { companyProfileToAnalysis } from "@/lib/account-profile";
 
 const REGIONS = [
@@ -47,7 +47,10 @@ export function AccountApp() {
       setPlan(data.plan);
       if (data.profile) {
         setProfile(data.profile);
-        saveProfile(companyProfileToAnalysis(data.profile));
+        cacheAccountProfile(companyProfileToAnalysis(data.profile));
+        if (localStorage.getItem("bidcheck_profile_session_override") !== "1") {
+          applyAccountProfile(companyProfileToAnalysis(data.profile));
+        }
       }
       if (data.alerts) setAlerts(data.alerts);
     } else {
@@ -111,7 +114,7 @@ export function AccountApp() {
     const data = await response.json();
     if (!response.ok) setError(data.error || "Profile could not be saved.");
     else {
-      saveProfile(companyProfileToAnalysis(profile));
+      applyAccountProfile(companyProfileToAnalysis(profile));
       setMessage("Company profile saved.");
     }
   }
@@ -129,6 +132,7 @@ export function AccountApp() {
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
+    clearAccountTiedState();
     setEmail(null);
     setMessage("Signed out.");
   }
