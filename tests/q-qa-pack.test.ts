@@ -195,5 +195,9 @@ describe("Q QA multi-file pack", () => {
     assert.equal(/before tender submission/i.test(decision), false);
     const uninsuredSummary = bidMeetingSummary(uninsured);
     assert.equal(/before tender submission/i.test(uninsuredSummary), false);
+    assert.match(uninsured.reasons.join("\n"), /Commercial\/statutory NO-GO override is active/);
+    assert.equal(/fatal lodgement gate/i.test(uninsured.reasons.join("\n")), false);
+    assert.match(uninsuredSummary, /Commercial\/statutory NO-GO override is active/);
+    assert.match(bidDecisionBrief(uninsured).canBidMessage, /Commercial\/statutory NO-GO override is active/);
   });
 });

@@ -334,7 +334,13 @@ export function ReportApp({
               <FileText size={16} strokeWidth={1.75} />
               Export CSV
             </button>
-            <button className="btn btn-line" type="button" onClick={exportCalendar} disabled={!sampleSettled}>
+            <button
+              className="btn btn-line"
+              type="button"
+              onClick={exportCalendar}
+              disabled={!sampleSettled}
+              title="Downloaded .ics files don't auto-sync with later addenda — re-check the buyer portal and replace superseded events."
+            >
               <CalendarPlus size={16} strokeWidth={1.75} />
               Export Calendar (.ics)
             </button>
@@ -365,7 +371,7 @@ export function ReportApp({
           <p>
             {report.compliance.some((item) => isBaselineCoverGap(item)) &&
             report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").every((item) => isBaselineCoverGap(item))
-              ? "Commercial/statutory baseline NO-GO. Obtain baseline Public Liability and WA statutory Workers' Compensation cover before proceeding. The RFT checks certificates before award, not at lodgement."
+              ? "Commercial/statutory NO-GO override is active. Establish baseline Public Liability and WA statutory Workers' Compensation cover before proceeding — this RFT checks certificates before award, not at lodgement."
               : "A fatal lodgement gate is open. This tender cannot be treated as CONDITIONAL or GO until every Hard Submission Blocker is resolved."}
           </p>
           <ul className="reason-list">
@@ -666,6 +672,11 @@ export function ReportApp({
               </button>
             )}
           </div>
+          {locked ? null : (
+            <p className="cite calendar-sync-note">
+              Downloaded `.ics` files don&apos;t auto-sync with later addenda — re-check the buyer portal and replace superseded events.
+            </p>
+          )}
           {locked ? (
             <p className="muted">Returnable schedules unlock with a paid analysis.</p>
           ) : (
@@ -755,7 +766,7 @@ export function ReportApp({
           <h2>Capability and experience evidence</h2>
           <p>
             This RFT asks for capability or experience material. Anaxa Capability Statements are
-            fixed-price and delivered in 5–7 business days, at A$1,500 WA pilot / A$1,750 standard · No GST charged.
+            fixed-price and delivered in 5–7 business days, at A$1,500 Founding Client Offer (first 3 clients) / A$1,750 standard · No GST charged.
           </p>
           <div className="anaxa-actions">
             <a
@@ -852,7 +863,7 @@ function BidDecisionBrief({ report }: { report: AnalysisReport }) {
           <>
             <p className="decision-alert">
               <AlertTriangle size={16} strokeWidth={1.75} />
-              Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid.
+              {brief.canBidMessage}
             </p>
             <ul className="reason-list">
               {brief.hardBlockers.map((blocker) => (

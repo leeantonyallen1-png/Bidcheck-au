@@ -246,7 +246,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
             : "No submission blockers found"
         : !canBidOk
           ? baselineGaps.length && baselineGaps.length === report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").length
-            ? "Commercial/statutory baseline NO-GO. Obtain baseline Public Liability and WA statutory Workers' Compensation cover before proceeding. The RFT checks certificates before award, not at lodgement."
+            ? BASELINE_OVERRIDE_SUMMARY
             : "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
           : canBidClear
             ? "No submission blockers found"
@@ -263,6 +263,15 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     ],
     nextActions: nextActions.slice(0, 4),
   };
+}
+
+export const BASELINE_OVERRIDE_SUMMARY =
+  "Commercial/statutory NO-GO override is active. Establish baseline Public Liability and WA statutory Workers' Compensation cover before proceeding — this RFT checks certificates before award, not at lodgement.";
+
+export function isBaselineOnlyOverride(report: Pick<AnalysisReport, "compliance" | "hardBlockerOverride">): boolean {
+  if (!report.hardBlockerOverride) return false;
+  const missingHard = report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing");
+  return missingHard.length > 0 && missingHard.every((item) => isBaselineCoverGap(item));
 }
 
 export function baselineSummaryHeading(report: AnalysisReport): string {

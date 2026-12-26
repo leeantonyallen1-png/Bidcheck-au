@@ -1,5 +1,5 @@
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
-import { daysUntilClose, summaryCounts } from "./report-facts";
+import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
 import {
   INCOMPLETE_PACK_LABEL,
   type AnalysisReport,
@@ -536,7 +536,11 @@ function scoreTender(
   }
 
   if (hardBlockerOverride) {
-    reasons.unshift("NO-GO (Hard Blocker Override). A fatal lodgement gate is open, so this tender cannot be treated as CONDITIONAL or GO.");
+    reasons.unshift(
+      isBaselineOnlyOverride({ compliance, hardBlockerOverride })
+        ? BASELINE_OVERRIDE_SUMMARY
+        : "NO-GO (Hard Blocker Override). A fatal lodgement gate is open, so this tender cannot be treated as CONDITIONAL or GO.",
+    );
   } else if (missingDocuments) {
     reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);
   } else if (verdict === "GO") {
