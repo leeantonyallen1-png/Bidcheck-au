@@ -1,4 +1,4 @@
-import { formatCitation, supersededExportLabel } from "./report-facts";
+import { formatCitation, isBaselineCoverGap, supersededExportLabel } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
@@ -21,7 +21,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
     ...report.compliance.map((item) => [
       item.requirement,
       item.category,
-      FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
+      isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
       item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase(),
       item.detail,
       formatCitation(item.citation, multiFile),
@@ -64,7 +64,13 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
     }
   }
   if (report.hardBlockers?.length) {
-    extra.push("", "Hard submission blockers");
+    const missingHard = report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing");
+    extra.push(
+      "",
+      missingHard.length && missingHard.every((item) => isBaselineCoverGap(item))
+        ? "Commercial / statutory NO-GO"
+        : "Hard submission blockers",
+    );
     report.hardBlockers.forEach((blocker) => extra.push(blocker));
   }
   const closing = report.dates.find((item) => item.id === "closing");

@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   },
 };
 
-const SAMPLE_PROFILE_GATE = `(function(){try{var raw=localStorage.getItem("bidcheck-profile");if(!raw)return;var p=JSON.parse(raw);var custom=p.tradeType!=="civil"||p.waBased!==true||p.regionalWa===true||p.publicLiability!=="20m"||(p.professionalIndemnity&&p.professionalIndemnity!=="none")||p.workersComp===false||p.iso9001===true||p.iso45001===true||p.electricalLicence===true||p.plumbingLicence===true||p.builderRegistration===true;if(custom)document.documentElement.setAttribute("data-sample-pending","1");}catch(e){}})();`;
+const SAMPLE_PROFILE_GATE = `(function(){document.documentElement.removeAttribute("data-sample-ready");})();`;
 
 export default async function SamplePage() {
   const report = await analyseSample(DEFAULT_PROFILE);

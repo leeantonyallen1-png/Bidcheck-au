@@ -32,6 +32,7 @@ import type { SavedCompanyProfile } from "@/lib/account-profile";
 import {
   bidDecisionBrief,
   bidMeetingSummary,
+  isBaselineCoverGap,
   briefingStatus,
   closingFacts,
   complianceTally,
@@ -89,6 +90,7 @@ export function ReportApp({
   const [savedTenderId, setSavedTenderId] = useState<string | null>(null);
   const [companyProfile, setCompanyProfile] = useState<SavedCompanyProfile | null>(null);
   const [saveNote, setSaveNote] = useState<string | null>(null);
+  const [sampleSettled, setSampleSettled] = useState(!sampleLanding);
 
   useEffect(() => {
     const parsed = initialReport ? normalizeReport(initialReport) : loadCurrentReport();
@@ -120,58 +122,62 @@ export function ReportApp({
         })
         .catch(() => undefined);
     }
-    void fetch("/api/auth/me")
-      .then((response) => response.json())
-      .then((data: { signedIn?: boolean; profile?: SavedCompanyProfile; analysisProfile?: CompanyProfile }) => {
-        if (data.profile) setCompanyProfile(data.profile);
-        if (sampleLanding && data.signedIn && data.analysisProfile) {
-          saveProfile(data.analysisProfile);
-          if (JSON.stringify(data.analysisProfile) !== JSON.stringify(DEFAULT_PROFILE)) {
-            void fetch("/api/analyse", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sample: true, profile: data.analysisProfile }),
-            })
-              .then(async (response) => {
-                const payload = await response.json();
-                if (!response.ok || !payload.report) return;
-                const next = normalizeReport(payload.report as AnalysisReport);
-                setReport(next);
-                persistReport(next);
-              })
-              .catch(() => undefined)
-              .finally(() => document.documentElement.removeAttribute("data-sample-pending"));
-          }
-        }
-      })
-      .catch(() => undefined);
-
-    if (!sampleLanding) return;
-    const profile = loadProfile();
-    if (JSON.stringify(profile) === JSON.stringify(DEFAULT_PROFILE)) {
-      document.documentElement.removeAttribute("data-sample-pending");
+    if (!sampleLanding) {
+      void fetch("/api/auth/me")
+        .then((response) => response.json())
+        .then((data: { profile?: SavedCompanyProfile }) => {
+          if (data.profile) setCompanyProfile(data.profile);
+        })
+        .catch(() => undefined);
       return;
     }
-    void fetch("/api/analyse", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sample: true, profile }),
-    })
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok || !data.report) return;
-        const next = normalizeReport(data.report as AnalysisReport);
-        setReport(next);
-        persistReport(next);
-        setTracker(loadScheduleTracker(next.id));
-        setVerification(loadVerificationRecord(next.id));
-        setRecent(loadRecentReports());
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        document.documentElement.removeAttribute("data-sample-pending");
-      });
+
+    void settleSampleProfile();
   }, [initialReport, sampleLanding]);
+
+  async function settleSampleProfile() {
+    let profile = loadProfile();
+    try {
+      const response = await fetch("/api/auth/me");
+      const data = (await response.json()) as {
+        signedIn?: boolean;
+        profile?: SavedCompanyProfile;
+        analysisProfile?: CompanyProfile;
+      };
+      if (data.profile) setCompanyProfile(data.profile);
+      if (data.signedIn && data.analysisProfile) {
+        profile = data.analysisProfile;
+        saveProfile(profile);
+      }
+    } catch {
+      // Signed-out sample visits keep the locally saved profile.
+    }
+
+    if (JSON.stringify(profile) !== JSON.stringify(DEFAULT_PROFILE)) {
+      try {
+        const response = await fetch("/api/analyse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sample: true, profile }),
+        });
+        const data = await response.json();
+        if (response.ok && data.report) {
+          const next = normalizeReport(data.report as AnalysisReport);
+          setReport(next);
+          persistReport(next);
+          setTracker(loadScheduleTracker(next.id));
+          setVerification(loadVerificationRecord(next.id));
+          setRecent(loadRecentReports());
+        }
+      } catch {
+        // Keep the server-rendered sample if recomputation fails, but only after the check settles.
+      }
+    }
+
+    setSampleSettled(true);
+    document.documentElement.setAttribute("data-sample-ready", "1");
+    document.documentElement.removeAttribute("data-sample-pending");
+  }
 
   const schedules = useMemo(() => (report ? trackedSchedules(report, tracker) : []), [report, tracker]);
 
@@ -255,18 +261,18 @@ export function ReportApp({
   }
 
   function exportCalendar() {
-    if (!report || report.preview) return;
+    if (!report || report.preview || !sampleSettled) return;
     downloadTenderIcs(report, schedules);
   }
 
   async function copySummary() {
-    if (!report) return;
+    if (!report || !sampleSettled) return;
     await navigator.clipboard.writeText(bidMeetingSummary(report));
     setCopied("Bid meeting summary copied.");
   }
 
   async function exportPdf() {
-    if (!report || report.preview) return;
+    if (!report || report.preview || !sampleSettled) return;
     setExporting(true);
     try {
       await downloadExecutivePdf(report, schedules, verification);
@@ -320,19 +326,19 @@ export function ReportApp({
         </Link>
         {locked ? null : (
           <div className="action-group">
-            <button className="btn btn-primary" type="button" onClick={() => void exportPdf()} disabled={exporting}>
+            <button className="btn btn-primary" type="button" onClick={() => void exportPdf()} disabled={exporting || !sampleSettled}>
               <Download size={16} strokeWidth={1.75} />
               {exporting ? "Preparing PDF…" : "Download Executive Brief (.pdf)"}
             </button>
-            <button className="btn btn-secondary" type="button" onClick={() => downloadCsv(report, schedules)}>
+            <button className="btn btn-secondary" type="button" onClick={() => sampleSettled && downloadCsv(report, schedules)} disabled={!sampleSettled}>
               <FileText size={16} strokeWidth={1.75} />
               Export CSV
             </button>
-            <button className="btn btn-line" type="button" onClick={exportCalendar}>
+            <button className="btn btn-line" type="button" onClick={exportCalendar} disabled={!sampleSettled}>
               <CalendarPlus size={16} strokeWidth={1.75} />
               Export Calendar (.ics)
             </button>
-            <button className="btn btn-secondary" type="button" onClick={() => void copySummary()}>
+            <button className="btn btn-secondary" type="button" onClick={() => void copySummary()} disabled={!sampleSettled}>
               <Copy size={16} strokeWidth={1.75} />
               Copy Summary
             </button>
@@ -356,7 +362,12 @@ export function ReportApp({
       {report.hardBlockerOverride && report.hardBlockers?.length ? (
         <section className="card hard-blocker-banner" role="alert">
           <h2>NO-GO (Hard Blocker Override)</h2>
-          <p>A fatal lodgement gate is open. This tender cannot be treated as CONDITIONAL or GO until every Hard Submission Blocker is resolved.</p>
+          <p>
+            {report.compliance.some((item) => isBaselineCoverGap(item)) &&
+            report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").every((item) => isBaselineCoverGap(item))
+              ? "Commercial/statutory baseline NO-GO. Obtain baseline Public Liability and WA statutory Workers' Compensation cover before proceeding. The RFT checks certificates before award, not at lodgement."
+              : "A fatal lodgement gate is open. This tender cannot be treated as CONDITIONAL or GO until every Hard Submission Blocker is resolved."}
+          </p>
           <ul className="reason-list">
             {report.hardBlockers.map((blocker) => (
               <li key={blocker}>
@@ -622,7 +633,9 @@ export function ReportApp({
                       <div className="cite">{item.category}</div>
                     </td>
                     <td data-label="Class">
-                      <span className={`finding-badge ${item.findingClass}`}>{findingLabel(item.findingClass)}</span>
+                      <span className={`finding-badge ${item.findingClass}`}>
+                        {isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : findingLabel(item.findingClass)}
+                      </span>
                     </td>
                     <td data-label="Status">
                       <span className={`status-${item.status}`}>{statusLabel(item.status, item.selfReported)}</span>

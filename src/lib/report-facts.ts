@@ -166,6 +166,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   const briefing = report.dates.find((item) => item.id === "briefing");
   const questions = report.dates.find((item) => item.id === "questions");
   const nextActions: string[] = [];
+  const baselineGaps = report.compliance.filter((item) => isBaselineCoverGap(item));
 
   if (report.preview) {
     if (preAwardGapCount > 0) {
@@ -185,11 +186,15 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     }
   } else {
 
-  if (hardBlockers.length) {
+  if (baselineGaps.length) {
+    nextActions.push(
+      "Obtain baseline Public Liability ($20 million) and WA statutory Workers' Compensation cover before proceeding — commercial/statutory NO-GO (RFT checks certificates before award, not at lodgement).",
+    );
+  } else if (hardBlockers.length) {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
   }
   for (const item of report.compliance) {
-    if (item.status === "pass") continue;
+    if (item.status === "pass" || isBaselineCoverGap(item)) continue;
     if (item.findingClass === "hard_blocker" && (item.id === "pl" || item.id === "pi" || item.id === "wc")) {
       nextActions.push(submissionInsuranceAction(item));
     }
@@ -240,7 +245,9 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
             ? `${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} to verify — unlock to view`
             : "No submission blockers found"
         : !canBidOk
-          ? "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
+          ? baselineGaps.length && baselineGaps.length === report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").length
+            ? "Commercial/statutory baseline NO-GO. Obtain baseline Public Liability and WA statutory Workers' Compensation cover before proceeding. The RFT checks certificates before award, not at lodgement."
+            : "Hard-gate override is active. Resolve every Hard Submission Blocker before treating this as a bid."
           : canBidClear
             ? "No submission blockers found"
             : `No confirmed submission blockers — ${openMandatoryChecks} mandatory check${openMandatoryChecks === 1 ? "" : "s"} still need verification before lodgement`,
@@ -256,6 +263,23 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     ],
     nextActions: nextActions.slice(0, 4),
   };
+}
+
+export function baselineSummaryHeading(report: AnalysisReport): string {
+  const missingHard = report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing");
+  if (missingHard.length && missingHard.every((item) => isBaselineCoverGap(item))) {
+    return "Commercial / statutory NO-GO:";
+  }
+  return "Hard submission blockers:";
+}
+
+export function isBaselineCoverGap(item: AnalysisReport["compliance"][number]): boolean {
+  return (
+    (item.id === "pl" || item.id === "wc") &&
+    item.status === "missing" &&
+    /commercial\/statutory NO-GO/i.test(item.detail) &&
+    /before award/i.test(item.detail)
+  );
 }
 
 function submissionInsuranceAction(item: AnalysisReport["compliance"][number]): string {
@@ -326,7 +350,7 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     ...report.reasons.slice(0, 5).map((reason) => `• ${reason}`),
   ];
   if (report.hardBlockers?.length) {
-    lines.push("", "Hard submission blockers:");
+    lines.push("", baselineSummaryHeading(report));
     report.hardBlockers.forEach((blocker) => lines.push(`• ${blocker}`));
   }
   if (report.missingDocuments) {

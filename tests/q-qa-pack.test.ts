@@ -132,6 +132,8 @@ describe("Q QA multi-file pack", () => {
     assert.equal(/before contract award/.test(piAction), false);
     assert.match(plAction, /before contract award/);
     assert.equal(/before tender submission/.test(plAction), false);
+    assert.equal(report.compliance.find((item) => item.id === "pi")?.findingClass, "hard_blocker");
+    assert.equal(report.compliance.find((item) => item.id === "pl")?.findingClass, "pre_award");
     assert.equal(nextActions.includes("PL to $20 million / PI to $5 million before contract award"), false);
 
     assert.match(unfoldedIcs, /SUMMARY:\[PROVISIONAL — MISSING ADDENDUM\] /);
@@ -185,5 +187,13 @@ describe("Q QA multi-file pack", () => {
     assert.equal(/required at tender lodgement|at submission/i.test(pl?.detail ?? ""), false);
     assert.match(wc?.detail ?? "", /commercial\/statutory NO-GO/);
     assert.match(wc?.detail ?? "", /before award/);
+    const nextActions = bidDecisionBrief(uninsured).nextActions.join("\n");
+    const decision = `${bidDecisionBrief(uninsured).canBidMessage}\n${nextActions}`;
+    assert.match(decision, /commercial\/statutory/i);
+    assert.match(decision, /before award/);
+    assert.equal(/submission blocker/i.test(decision), false);
+    assert.equal(/before tender submission/i.test(decision), false);
+    const uninsuredSummary = bidMeetingSummary(uninsured);
+    assert.equal(/before tender submission/i.test(uninsuredSummary), false);
   });
 });

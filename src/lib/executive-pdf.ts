@@ -7,6 +7,7 @@ import {
   complianceTally,
   contractForm,
   formatCitation,
+  isBaselineCoverGap,
   supersededExportLabel,
   highRedFlagCount,
 } from "./report-facts";
@@ -66,7 +67,12 @@ export async function buildExecutivePdf(
     `${report.hardBlockerOverride ? "Verdict: NO-GO (Hard Blocker Override)" : `Verdict: ${report.verdict}`}     Score: ${report.score}/100     Analysis: ${report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA parser"}`,
   );
   if (report.hardBlockers?.length) {
-    writer.muted("Hard submission blockers");
+    writer.muted(
+      report.compliance.some((item) => isBaselineCoverGap(item)) &&
+        report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").every((item) => isBaselineCoverGap(item))
+        ? "Commercial / statutory NO-GO"
+        : "Hard submission blockers",
+    );
     report.hardBlockers.forEach((blocker) => writer.paragraph(`• ${blocker}`));
   }
   if (report.incompletePack || report.missingDocuments) {
@@ -134,7 +140,7 @@ export async function buildExecutivePdf(
     writer.section("Compliance summary");
     report.compliance.forEach((item) => {
       writer.paragraph(
-        `${item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase()}  ·  ${FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass}  ·  ${item.requirement} — ${item.detail}`,
+        `${item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase()}  ·  ${isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass}  ·  ${item.requirement} — ${item.detail}`,
       );
       writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });

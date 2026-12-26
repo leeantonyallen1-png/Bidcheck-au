@@ -1476,16 +1476,20 @@ table.matrix td {
 }
 
 .sample-score-shimmer {
-  display: none;
+  display: block;
   padding: 28px 0 12px;
 }
 
-html[data-sample-pending="1"] .sample-score-shimmer {
-  display: block;
+.sample-report-body {
+  display: none;
 }
 
-html[data-sample-pending="1"] .sample-report-body {
+html[data-sample-ready="1"] .sample-score-shimmer {
   display: none;
+}
+
+html[data-sample-ready="1"] .sample-report-body {
+  display: block;
 }
 
 .sample-shimmer-bar {
