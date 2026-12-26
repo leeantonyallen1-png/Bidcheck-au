@@ -11,7 +11,36 @@ export function llmConfigured(): "openai" | "anthropic" | null {
 }
 
 export function anthropicModel(): string {
-  return process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-4-5";
+  return process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-5-6";
+}
+
+export function buildAnthropicRequest(prompt: string): {
+  model: string;
+  max_tokens: number;
+  messages: Array<{ role: "user"; content: string }>;
+} {
+  return {
+    model: anthropicModel(),
+    max_tokens: 6144,
+    messages: [{ role: "user", content: prompt }],
+  };
+}
+
+export function extractAnthropicText(
+  content: Array<{ type?: string; text?: string; thinking?: string }> | undefined,
+): string {
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text ?? "")
+    .join("\n")
+    .trim();
+}
+
+export function stripJsonFences(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return (fenced?.[1] ?? trimmed).trim();
 }
 
 export async function enrichWithLlm(pages: PageText[]): Promise<LlmEnrichment | null> {
@@ -123,27 +152,22 @@ async function callAnthropic(prompt: string): Promise<string> {
       "anthropic-version": "2023-06-01",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model: anthropicModel(),
-      max_tokens: 1400,
-      temperature: 0.1,
-      messages: [{ role: "user", content: prompt }],
-    }),
+    body: JSON.stringify(buildAnthropicRequest(prompt)),
     signal: AbortSignal.timeout(40_000),
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    console.error("Anthropic analysis request failed", response.status, detail.slice(0, 400));
+    console.error("Anthropic analysis request failed", response.status, detail);
     throw new Error("anthropic failed");
   }
   const data = (await response.json()) as {
     content?: { type: string; text?: string }[];
   };
-  return data.content?.find((part) => part.type === "text")?.text ?? "";
+  return extractAnthropicText(data.content);
 }
 
 function parseEnrichment(raw: string): LlmEnrichment | null {
-  const jsonText = raw.trim().replace(/^```json\s*/i, "").replace(/```$/, "");
+  const jsonText = stripJsonFences(raw);
   try {
     const parsed = JSON.parse(jsonText) as {
       summary?: unknown;
