@@ -9,6 +9,7 @@ import {
 } from "@/lib/account-profile";
 import { expiryLabel, expiryStatus } from "@/lib/expiry";
 import { applyAccountProfile, cacheAccountProfile, clearAccountTiedState } from "@/lib/profile-state";
+import { trackEvent } from "@/lib/analytics";
 import { companyProfileToAnalysis } from "@/lib/account-profile";
 
 const REGIONS = [
@@ -84,6 +85,7 @@ export function AccountApp() {
     const data = await response.json();
     if (!response.ok) setError(data.error || "Could not verify that code.");
     else {
+      trackEvent("account_signin", { path: "/account" });
       setMessage("Signed in.");
       await refresh();
     }
@@ -99,6 +101,7 @@ export function AccountApp() {
     const data = await response.json();
     if (!response.ok) setError(data.error || "Stripe sign-in failed.");
     else {
+      trackEvent("account_signin", { path: "/account" });
       setMessage("Signed in with your Stripe receipt.");
       await refresh();
     }

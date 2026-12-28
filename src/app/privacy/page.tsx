@@ -56,6 +56,10 @@ export default function PrivacyPage() {
         <p>
           Stripe processes payments securely. BidCheck AU never sees or stores card numbers.
         </p>
+        <h2>Anonymous analytics</h2>
+        <p>
+          BidCheck AU records anonymous, cookieless aggregate pageview, UTM referral, and button-click counts in its own database, with no cookies, no IP logging, and no third-party advertising trackers.
+        </p>
         <h2>Contact</h2>
         <p>
           For any privacy enquiry, email{" "}

@@ -26,6 +26,7 @@ import {
 } from "@/lib/profile-storage";
 import { loadVerificationRecord, saveVerificationRecord } from "@/lib/verification-record";
 import { expiryLabel, expiryStatus } from "@/lib/expiry";
+import { trackEvent } from "@/lib/analytics";
 import type { SavedCompanyProfile } from "@/lib/account-profile";
 import {
   applyAccountProfile,
@@ -297,6 +298,7 @@ export function ReportApp({
   }
 
   async function checkout(plan: "single" | "monthly") {
+    trackEvent("checkout_click", { path: "/report", plan });
     const response = await fetch("/api/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

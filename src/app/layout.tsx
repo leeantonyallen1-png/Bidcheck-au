@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import "./globals.css";
 
 const inter = Inter({
@@ -39,7 +41,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en-AU">
-      <body className={`${inter.variable} ${jakarta.variable}`}>{children}</body>
+      <body className={`${inter.variable} ${jakarta.variable}`}>
+        <Suspense fallback={null}>
+          <AnalyticsTracker />
+        </Suspense>
+        {children}
+      </body>
     </html>
   );
 }

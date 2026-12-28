@@ -24,6 +24,7 @@ import {
   type ProfileSource,
 } from "@/lib/profile-state";
 import { savePendingPack } from "@/lib/pending-pack";
+import { trackEvent } from "@/lib/analytics";
 import {
   DEFAULT_PROFILE,
   type CompanyProfile,
@@ -205,6 +206,7 @@ export function HomeApp() {
       setError("Confirm the tender issuer permits external AI processing before uploading.");
       return;
     }
+    trackEvent("upload_preview", { path: "/" });
     setBusy(true);
     setError(null);
     try {
@@ -225,6 +227,7 @@ export function HomeApp() {
   }
 
   async function checkout(plan: "single" | "monthly") {
+    trackEvent("checkout_click", { path: "/", plan });
     setError(null);
     setNote(null);
     const response = await fetch("/api/checkout", {

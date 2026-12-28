@@ -116,5 +116,20 @@ async function migrate(db: Pool): Promise<void> {
       keywords TEXT,
       updated_at TIMESTAMPTZ
     );
+    CREATE TABLE IF NOT EXISTS analytics_events (
+      id BIGSERIAL PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      path TEXT NOT NULL,
+      referrer_host TEXT,
+      utm_source TEXT,
+      utm_medium TEXT,
+      utm_campaign TEXT,
+      utm_content TEXT,
+      utm_term TEXT,
+      plan TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at ON analytics_events (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_analytics_events_type_path ON analytics_events (event_type, path);
   `);
 }
