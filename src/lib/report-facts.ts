@@ -70,7 +70,9 @@ export function summaryCounts(report: {
       (item) =>
         item.status === "check" &&
         item.findingClass !== "desirable" &&
-        item.findingClass !== "missing_information",
+        item.findingClass !== "missing_information" &&
+        item.findingClass !== "unconfirmed_information" &&
+        !(item.kind === "site_attendance" && item.attendanceReported),
     ).length,
     highRedFlagCount: report.highRedFlagCount ?? report.redFlags.filter((flag) => flag.severity === "high").length,
     returnableScheduleCount: report.schedules.length,
@@ -121,10 +123,12 @@ export function plainDecisionReason(reason: string): string {
 
 export function supersededDateWording(item: AnalysisReport["dates"][number]): string {
   const current = shortDateLabel(item.value);
-  const previous = item.supersededValue ? shortDateLabel(item.supersededValue) : "";
-  const changed = item.supersededBy ? ` Changed by ${item.supersededBy}${item.citation?.clause ? ` ${item.citation.clause}` : ""}.` : "";
-  if (!previous) return `Current ${item.label.toLowerCase()}: ${current}.`;
-  return `Current ${item.label.toLowerCase()}: ${current}. Previous ${item.label.toLowerCase()}, no longer applies: ${previous}.${changed}`;
+  const previousList = (item.supersededValues?.length ? item.supersededValues : item.supersededValue ? [item.supersededValue] : [])
+    .map((value) => shortDateLabel(value))
+    .filter(Boolean);
+  const changed = item.supersededBy ? ` Changed by ${item.supersededBy}.` : "";
+  if (!previousList.length) return `Current ${item.label.toLowerCase()}: ${current}.`;
+  return `Current ${item.label.toLowerCase()}: ${current}. Previous ${item.label.toLowerCase()}, no longer applies: ${previousList.join("; ")}.${changed}`;
 }
 
 export function briefingStatus(report: AnalysisReport): string {
@@ -149,7 +153,11 @@ export function contractForm(report: AnalysisReport): string {
 }
 
 export function shownCompliance(report: AnalysisReport): AnalysisReport["compliance"] {
-  return report.compliance.filter((item) => item.findingClass !== "missing_information");
+  return report.compliance.filter((item) => item.findingClass !== "missing_information" && item.findingClass !== "unconfirmed_information");
+}
+
+export function unconfirmedItems(report: AnalysisReport): AnalysisReport["compliance"] {
+  return report.compliance.filter((item) => item.findingClass === "unconfirmed_information");
 }
 
 export function missingDocumentList(report: AnalysisReport): string[] {
@@ -169,20 +177,26 @@ export function canonicalCompliance(report: AnalysisReport): AnalysisReport["com
   return kept;
 }
 
-export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number; missingDocuments: number; optional: number; selfReported: number } {
+export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number; missingDocuments: number; optional: number; selfReported: number; profileMeetsEvidenceOutstanding: number } {
   const items = canonicalCompliance(report);
   const tally = items
-    .filter((item) => item.findingClass !== "missing_information" && item.findingClass !== "desirable")
+    .filter((item) => item.findingClass !== "missing_information" && item.findingClass !== "desirable" && item.findingClass !== "unconfirmed_information")
     .reduce(
       (counts, item) => {
-        counts[item.status] += 1;
+        if (item.status === "pass" && (item.selfReported || item.evidenceState === "self_reported" || /certificate still to attach/i.test(item.detail))) {
+          counts.check += 1;
+        } else {
+          counts[item.status] += 1;
+        }
         if (item.selfReported) counts.selfReported += 1;
         return counts;
       },
-      { pass: 0, check: 0, missing: 0, missingDocuments: 0, optional: 0, selfReported: 0 },
+      { pass: 0, check: 0, missing: 0, missingDocuments: 0, optional: 0, selfReported: 0, profileMeetsEvidenceOutstanding: 0 },
     );
-  tally.optional = items.filter((item) => item.findingClass === "desirable").length;
+  tally.optional = items.filter((item) => item.findingClass === "desirable" && !item.carriedBy).length;
   tally.missingDocuments = missingDocumentList(report).length;
+  tally.profileMeetsEvidenceOutstanding = report.profileMeetsEvidenceOutstanding
+    ?? items.filter((item) => item.coverageComparison === "meets" || /Profile says current|Profile meets requirement/i.test(item.detail)).length;
   return tally;
 }
 
@@ -244,13 +258,13 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     nextActions.push(`Resolve the hard submission blocker first: ${hardBlockers[0]}`);
   }
   for (const item of report.compliance) {
-    if (item.status === "pass" || isBaselineCoverGap(item)) continue;
+    if (item.status === "pass" || isBaselineCoverGap(item) || item.carriedBy) continue;
     if (item.findingClass === "hard_blocker" && (item.id === "pl" || item.id === "pi" || item.id === "wc" || item.category === "Insurance")) {
       nextActions.push(submissionInsuranceAction(item));
     }
   }
   for (const item of report.compliance) {
-    if (item.status === "pass" || item.status === "missing") continue;
+    if (item.status === "pass" || item.status === "missing" || item.carriedBy) continue;
     if (item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi" || item.category === "Insurance")) {
       nextActions.push(preAwardInsuranceAction(item));
     }
@@ -261,7 +275,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   if (briefing?.mandatory) {
     const briefingDate = parseLooseDate(briefing.value);
     if (briefingDate && briefingDate.getTime() < assessment.getTime()) {
-      const attended = report.reasons.some((reason) => /records attendance|attended/i.test(reason));
+      const attended = Boolean(report.siteVisitAttended);
       nextActions.push(
         attended
           ? "The mandatory site briefing was attended. Retain the sign-in evidence."
@@ -317,7 +331,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     shouldBid: report.preview
       ? [
           "Preliminary signal only",
-          "The paid analysis verifies every item",
+          "Confirm citations in the full report",
           `${report.pageCount} pages read`,
         ]
       : [
@@ -369,7 +383,7 @@ function insuranceAction(item: AnalysisReport["compliance"][number], when: strin
   if (item.coverageComparison === "meets" || /Profile says current/i.test(item.detail)) {
     return `Attach the current ${name} certificate. Profile says current, certificate still to attach.`;
   }
-  if (item.coverageComparison === "unknown" || /unknown/i.test(item.detail)) {
+  if (item.coverageComparison === "unknown" || /unknown/i.test(item.detail) || item.coverageComparison !== "below" && item.coverageComparison !== "insufficient") {
     return `Confirm ${name} coverage ${when}.`;
   }
   const limit = item.requirement.match(/\$[\d.]+\s*million/i)?.[0];

@@ -38,6 +38,23 @@ const CLASS_PATTERNS: Array<{ id: string; label: string; pattern: RegExp }> = [
   { id: "addenda-list", label: "List of addenda received on the tender form", pattern: /\b(?:list all addenda|addenda received|acknowledge(?:ment)? of addenda)\b/i },
 ];
 
+export function obligationKind(text: string): NonNullable<ExtractedObligation["kind"]> {
+  if (/intention to tender|register(?:ing)? (?:an )?intention|registration required to receive addenda/i.test(text)) {
+    return "registration_required";
+  }
+  if (
+    /(?:include|submit|attach|lodge|provide).{0,48}(?:attendance evidence|evidence of attendance|signed attendance|attendance record)|attendance evidence|evidence of (?:site )?attendance/i.test(
+      text,
+    )
+  ) {
+    return "attendance_evidence";
+  }
+  if (/site visit|site briefing|attend(?:ance)? (?:the )?(?:mandatory )?(?:site|briefing)|attendance register|sign(?:ing)? the (?:attendance )?register/i.test(text)) {
+    return "site_attendance";
+  }
+  return "document";
+}
+
 export function extractObligations(pages: PageText[]): ExtractedObligation[] {
   const found: ExtractedObligation[] = [];
   const operative = [...operativePages(pages)].sort(
@@ -59,6 +76,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
         detail: sentence,
         findingClass,
         citation: citation(page, sentence),
+        kind: obligationKind(sentence),
       });
     }
 
@@ -70,6 +88,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
         detail: row.text,
         findingClass: classifyStage(row.text),
         citation: citation(page, row.text),
+        kind: obligationKind(`${row.item} ${row.text}`),
       });
     }
 
@@ -82,6 +101,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
         detail: note,
         findingClass: classifyStage(note),
         citation: citation(page, note),
+        kind: obligationKind(note),
       });
     }
   }

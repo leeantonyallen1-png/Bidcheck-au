@@ -152,7 +152,7 @@ export async function buildExecutivePdf(
     if (!tracked.length) writer.paragraph("No returnable schedules were clearly listed.");
     tracked.forEach((item) => {
       writer.paragraph(
-        `${item.done ? "Done" : "Open"}  ·  ${item.required ? "Required" : "If applicable"}  ·  ${item.name}`,
+        `${item.done ? "Done" : "Open"}  ·  ${item.requiredStatus === "optional" ? "Optional" : item.requiredStatus === "conditional" || !item.required ? "If applicable" : "Required"}  ·  ${item.name}`,
       );
       writer.muted(
         `Owner: ${item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : "Unassigned")}  ·  Due: ${[item.dueDate, item.dueTime, item.dueTimezone].filter(Boolean).join(" ") || "Not set"}  ·  ${formatCitation(item.citation, multiFile)}${

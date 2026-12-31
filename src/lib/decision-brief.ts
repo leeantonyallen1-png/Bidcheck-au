@@ -16,6 +16,7 @@ export type DecisionBrief = {
   preAward: DecisionItem[];
   postAward: DecisionItem[];
   missing: DecisionItem[];
+  unconfirmed: DecisionItem[];
   commercial: DecisionItem[];
   evaluation: DecisionItem[];
   confidence: {
@@ -29,15 +30,16 @@ export type DecisionBrief = {
 export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
   const mandatory = report.compliance
     .filter((item) => item.findingClass === "hard_blocker")
-    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.citation ? (item.id === "portal" ? "manual" : "verified") : "manual"));
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.attendanceReported ? "Reported complete pending confirmation" : item.status, item.citation, item.citation ? (item.id === "portal" ? "manual" : "verified") : "manual"));
   const preAward = report.compliance
     .filter((item) => item.findingClass === "pre_award")
-    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, "verified"));
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.attendanceReported ? "Reported complete pending confirmation" : item.status, item.citation, "verified"));
   const postAward = report.compliance
     .filter((item) => item.findingClass === "post_award")
     .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.citation ? "verified" : "manual"));
   const missing: DecisionItem[] = [];
   const missingItems = report.compliance.filter((item) => item.findingClass === "missing_information");
+  const unconfirmed = report.compliance.filter((item) => item.findingClass === "unconfirmed_information");
   if (missingItems.length) {
     for (const item of missingItems) {
       missing.push(toItem(item.id, item.requirement, item.detail, item.status, item.citation, "manual"));
@@ -106,6 +108,7 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
     preAward,
     postAward,
     missing,
+    unconfirmed: unconfirmed.map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, "manual")),
     commercial,
     evaluation,
     confidence: {

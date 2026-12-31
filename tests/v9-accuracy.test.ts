@@ -115,7 +115,7 @@ describe("v9 paid-path accuracy", () => {
     assert.notEqual(paid.verdict, "NO-GO");
     assert.notEqual(preview.summary.includes("NO-GO"), true);
     if (preview.verdict !== paid.verdict) {
-      assert.match(paid.paidAnalysisNote ?? paid.reasons.join("\n"), /preliminary parser signal|verifies every item/i);
+      assert.match(paid.paidAnalysisNote ?? paid.reasons.join("\n"), /preliminary parser signal|confirm every citation|Confirm citations/i);
     }
   });
 

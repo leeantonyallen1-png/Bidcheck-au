@@ -47,7 +47,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   const scheduleHeader = ["Returnable", "Required", "Done", "Owner", "Due date", "Reference", "Note"];
   const scheduleRows = schedules.map((item) => [
     item.name,
-    item.required ? "Required" : "If applicable",
+    item.requiredStatus === "optional" ? "Optional" : item.requiredStatus === "conditional" || !item.required ? "If applicable" : "Required",
     item.done ? "Yes" : "No",
     item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : ""),
     [item.dueDate, item.dueTime, item.dueTimezone].filter(Boolean).join(" "),

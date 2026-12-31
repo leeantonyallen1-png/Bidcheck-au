@@ -132,6 +132,7 @@ export async function analysePdfPack(options: {
     unreadDocuments,
     pagesNotAnalysed: omitted,
     unreadPages,
+    pages,
   });
   report.tenderPortal = detectTenderPortal(pages.map((page) => page.text).join("\n"));
   if (reducedAccuracy) {

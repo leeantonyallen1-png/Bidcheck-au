@@ -58,6 +58,7 @@ import {
   closingFacts,
   complianceTally,
   shownCompliance,
+  unconfirmedItems,
   contractForm,
   formatCitation,
   highRedFlagCount,
@@ -464,6 +465,29 @@ export function ReportApp({
         </section>
       ) : null}
 
+      {(report.onRequestDocuments ?? []).length ? (
+        <section className="card">
+          <h2>Documents available on request</h2>
+          <p>These documents are available on request and are not required for submission.</p>
+          <ul className="icon-list">
+            {(report.onRequestDocuments ?? []).map((reference) => (
+              <li key={reference}><span>{reference}</span></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {unconfirmedItems(report).length ? (
+        <section className="card">
+          <h2>Unconfirmed information</h2>
+          <ul className="icon-list">
+            {unconfirmedItems(report).map((item) => (
+              <li key={item.id}><span>{item.requirement}: {item.detail}</span></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {report.incompletePack || report.missingDocuments ? (
         <section className="card missing-docs-card" role="alert">
           <h2>{INCOMPLETE_PACK_LABEL}</h2>
@@ -576,6 +600,7 @@ export function ReportApp({
               <span>Missing documents: {tally.missingDocuments}</span>
               {tally.optional > 0 ? <span>Optional: {tally.optional}</span> : null}
               {tally.selfReported > 0 ? <span>Self-reported: {tally.selfReported}</span> : null}
+              {tally.profileMeetsEvidenceOutstanding > 0 ? <span>Profile meets requirement; evidence still to attach: {tally.profileMeetsEvidenceOutstanding}</span> : null}
             </div>
           )}
         </article>
@@ -603,7 +628,7 @@ export function ReportApp({
         <section className="card unlock-card">
           <h2>Unlock the full tender brief</h2>
           <p>
-            This unpaid preview is a preliminary parser signal. It does not show a definitive verdict, closed status, or exact red-flag and returnable counts. The paid analysis verifies every item. Unlock the
+            This unpaid preview is a preliminary parser signal. It does not show a definitive verdict, closed status, or exact red-flag and returnable counts. Confirm citations in the full report. Unlock the
             compliance matrix, page citations, returnable schedules, AI briefing notes and exports.
           </p>
           <div className="action-group" style={{ justifyContent: "flex-start", marginTop: 12 }}>
@@ -749,7 +774,7 @@ export function ReportApp({
                       </span>
                     </td>
                     <td data-label="Status">
-                      <span className={`status-${item.status}`}>{statusLabel(item.status, item.selfReported)}</span>
+                      <span className={`status-${item.status}`}>{item.attendanceReported ? "Reported complete pending confirmation" : statusLabel(item.status, item.selfReported)}</span>
                     </td>
                     <td data-label="Detail">
                       {item.detail}
@@ -780,6 +805,7 @@ export function ReportApp({
           {locked ? null : (
             <p className="cite calendar-sync-note">
               Downloaded `.ics` files don&apos;t auto-sync with later addenda — re-check the buyer portal and replace superseded events.
+              {(report.calendarOmittedReturnables ?? []).length ? ` Optional returnables omitted from the calendar: ${(report.calendarOmittedReturnables ?? []).join(", ")}.` : ""}
             </p>
           )}
           {locked ? (
@@ -803,7 +829,7 @@ export function ReportApp({
                     />
                     <div className="schedule-body">
                       <strong>{item.name}</strong>
-                      {item.required ? " · required" : " · if applicable"}
+                      {item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required"}
                       {item.custom ? " · custom" : ""}
                       {item.suggestedOwner ? ` · suggested owner ${item.suggestedOwner}` : ""}
                       {item.suggestedDueDate ? ` · suggested due ${item.suggestedDueDate}` : item.dueDate ? " · user-assigned due date" : ""}
