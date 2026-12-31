@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     success_url: `${origin}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/billing/cancel`,
     billing_address_collection: "auto",
+    adaptive_pricing: { enabled: false },
     allow_promotion_codes: true,
     customer_creation: plan === "single" ? "always" : undefined,
     line_items: [
