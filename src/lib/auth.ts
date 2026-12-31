@@ -143,6 +143,12 @@ export async function loadCompanyProfile(userId: string): Promise<SavedCompanyPr
     iso14001: Boolean(row.iso_14001),
     licencesNotes: row.licences_notes ?? "",
     licences: Array.isArray(row.profile_json?.licences) ? row.profile_json.licences : [],
+    insurances: Array.isArray(row.profile_json?.insurances) ? row.profile_json.insurances : [],
+    prequalificationRows: Array.isArray(row.profile_json?.prequalificationRows)
+      ? row.profile_json.prequalificationRows
+      : row.profile_json?.prequalifications
+        ? [{ name: row.profile_json.prequalifications, reference: "", expiry: "" }]
+        : [],
     prequalifications: row.profile_json?.prequalifications ?? "",
     certifications: row.profile_json?.certifications ?? "",
     standardExclusions: row.profile_json?.standardExclusions ?? "",

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { analyseChallengePack, applyChallengeExpiries, isChallengePackId } from "@/lib/challenge-packs";
 import { sanitizeProfile } from "@/lib/analyse";
-import { allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
+import { allowGlobal, allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -13,6 +13,9 @@ export async function POST(request: Request) {
   }
   if (!allowRequest(`challenge:${clientKey(request)}`, 30, 10 * 60 * 1000)) {
     return NextResponse.json({ error: "Too many challenge runs. Wait a few minutes and try again." }, { status: 429 });
+  }
+  if (!allowGlobal("challenge", 120, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: "The challenge is busy. Wait a few minutes and try again." }, { status: 429 });
   }
   const body = (await request.json().catch(() => null)) as { packId?: string; profile?: unknown } | null;
   if (!body?.packId || !isChallengePackId(body.packId)) {

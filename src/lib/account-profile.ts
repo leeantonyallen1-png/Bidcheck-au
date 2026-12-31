@@ -21,6 +21,8 @@ export type SavedCompanyProfile = {
   iso14001: boolean;
   licencesNotes: string;
   licences: Array<{ kind: string; number: string; expiry: string }>;
+  insurances: Array<{ kind: string; limit: string; expiry: string }>;
+  prequalificationRows: Array<{ name: string; reference: string; expiry: string }>;
   prequalifications: string;
   certifications: string;
   standardExclusions: string;
@@ -46,6 +48,8 @@ export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
   iso14001: false,
   licencesNotes: "",
   licences: [],
+  insurances: [],
+  prequalificationRows: [],
   prequalifications: "",
   certifications: "",
   standardExclusions: "",
@@ -68,7 +72,7 @@ export function companyProfileToAnalysis(profile: SavedCompanyProfile, today = n
     iso45001: profile.iso45001 || /iso\s?45001/i.test(profile.certifications),
     electricalLicence: licenceHeld(/electrical/i),
     highRiskWorkLicences: licenceHeld(/high-risk|scaffold|dogging|rigging/i),
-    prequalifications: profile.prequalifications,
+    prequalifications: prequalificationText(profile),
   };
 }
 
@@ -90,12 +94,20 @@ export function credentialSummary(profile: SavedCompanyProfile): string {
     `ISO 9001: ${profile.iso9001 ? "Yes" : "No"} · ISO 45001: ${profile.iso45001 ? "Yes" : "No"} · ISO 14001: ${profile.iso14001 ? "Yes" : "No"}`,
     `Licences: ${profile.licencesNotes || "Not entered"}`,
     `Licence register: ${profile.licences.length ? profile.licences.map((item) => `${item.kind} ${item.number}${item.expiry ? ` exp ${item.expiry}` : ""}`).join("; ") : "Not entered"}`,
-    `Prequalifications: ${profile.prequalifications || "Not entered"}`,
+    `Insurance register: ${(profile.insurances ?? []).length ? profile.insurances.map((item) => `${item.kind} ${item.limit}${item.expiry ? ` exp ${item.expiry}` : ""}`).join("; ") : "Not entered"}`,
+    `Prequalifications: ${prequalificationText(profile) || "Not entered"}`,
     `Certifications: ${profile.certifications || "Not entered"}`,
     `Standard exclusions: ${profile.standardExclusions || "Not entered"}`,
     `Capacity: ${profile.capacity || "Not entered"}`,
     "No GST charged — not currently registered for GST · ABN 32 699 029 591",
   ].join("\n");
+}
+
+export function prequalificationText(profile: Pick<SavedCompanyProfile, "prequalifications" | "prequalificationRows">): string {
+  const rows = (profile.prequalificationRows ?? [])
+    .map((item) => [item.name, item.reference, item.expiry].filter(Boolean).join(" "))
+    .filter(Boolean);
+  return rows.length ? rows.join("; ") : profile.prequalifications || "";
 }
 
 function limitLabel(limit: InsuranceLevel): string {

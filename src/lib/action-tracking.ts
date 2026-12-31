@@ -10,6 +10,12 @@ export type TrackedAction = {
 
 const STATUSES = new Set<ActionStatus>(["open", "in_progress", "resolved", "not_applicable"]);
 
+export function sanitizeActionOwner(value: unknown): string {
+  const owner = String(value ?? "").trim().slice(0, 120);
+  if (!owner || owner.includes("@")) return "";
+  return owner;
+}
+
 export function seedActions(items: Array<{ id: string; title: string }>, saved: Record<string, Partial<TrackedAction>> = {}): TrackedAction[] {
   return items.map((item) => {
     const current = saved[item.id] ?? {};
@@ -17,7 +23,7 @@ export function seedActions(items: Array<{ id: string; title: string }>, saved: 
     return {
       id: item.id,
       title: item.title,
-      owner: String(current.owner ?? "").slice(0, 120),
+      owner: sanitizeActionOwner(current.owner),
       status,
       note: String(current.note ?? "").slice(0, 400),
     };

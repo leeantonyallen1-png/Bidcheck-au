@@ -4,6 +4,11 @@ export function metricsEnabled(): boolean {
   return Boolean(process.env.ADMIN_METRICS_TOKEN?.trim());
 }
 
+export function storeStripeEventsEnabled(): boolean {
+  const value = process.env.STORE_STRIPE_EVENTS?.trim().toLowerCase();
+  return value === "1" || value === "true";
+}
+
 export function metricsTokenMatches(candidate: string | null): boolean {
   const expected = process.env.ADMIN_METRICS_TOKEN?.trim();
   if (!expected || !candidate) return false;
@@ -20,15 +25,20 @@ export async function loadMetrics() {
             COALESCE(SUM(output_tokens),0)::text AS output_tokens, COALESCE(SUM(estimated_cost_usd),0)::text AS cost
      FROM analysis_usage`,
   );
-  const revenue = await query<{ cents: string }>(
-    `SELECT COALESCE(SUM(amount_cents),0)::text AS cents FROM stripe_events
-     WHERE event_type IN ('checkout.session.completed', 'invoice.paid')`,
-  );
-  const churn = await query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM stripe_events
-     WHERE event_type = 'customer.subscription.deleted'
-        OR (event_type = 'customer.subscription.updated' AND subscription_status = 'canceled')`,
-  );
+  const stripeEventsStored = storeStripeEventsEnabled();
+  const revenue = stripeEventsStored
+    ? await query<{ cents: string }>(
+        `SELECT COALESCE(SUM(amount_cents),0)::text AS cents FROM stripe_events
+         WHERE event_type IN ('checkout.session.completed', 'invoice.paid')`,
+      )
+    : null;
+  const churn = stripeEventsStored
+    ? await query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM stripe_events
+         WHERE event_type = 'customer.subscription.deleted'
+            OR (event_type = 'customer.subscription.updated' AND subscription_status = 'canceled')`,
+      )
+    : null;
   const repeat = await query<{ accounts: string; tenders: string; versions: string }>(
     `SELECT COUNT(DISTINCT user_id)::text AS accounts, COUNT(*)::text AS tenders,
             COALESCE(SUM(latest_version),0)::text AS versions
@@ -40,11 +50,13 @@ export async function loadMetrics() {
     demoCompletionRate: starts ? completes / starts : 0,
     challengeToCheckout: counts.challenge_to_checkout ?? 0,
     checkoutStarts: counts.checkout_start ?? 0,
-    paidEvents: Number(revenue?.rows[0]?.cents ?? 0),
+    stripeEventsStored,
+    paidEvents: stripeEventsStored ? Number(revenue?.rows[0]?.cents ?? 0) : null,
+    paidConversionSignals: (counts.checkout_start ?? 0) + (counts.checkout_click ?? 0),
     accountsWithSavedTenders: Number(repeat?.rows[0]?.accounts ?? 0),
     savedTenders: Number(repeat?.rows[0]?.tenders ?? 0),
     savedVersions: Number(repeat?.rows[0]?.versions ?? 0),
-    cancelledSubscriptions: Number(churn?.rows[0]?.count ?? 0),
+    cancelledSubscriptions: stripeEventsStored ? Number(churn?.rows[0]?.count ?? 0) : null,
     analysisScansLogged: Number(usage?.rows[0]?.scans ?? 0),
     inputTokens: Number(usage?.rows[0]?.input_tokens ?? 0),
     outputTokens: Number(usage?.rows[0]?.output_tokens ?? 0),

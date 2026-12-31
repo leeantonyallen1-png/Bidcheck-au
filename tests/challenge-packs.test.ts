@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
+import { readFile as readSource } from "node:fs/promises";
 import { analyseChallengePack, applyChallengeExpiries, CHALLENGE_PACKS, CHALLENGE_PRESETS } from "../src/lib/challenge-packs";
 import { extractPdfPages } from "../src/lib/pdf-extract";
 import { parseTrackPayload } from "../src/lib/analytics";
@@ -110,6 +111,20 @@ describe("Tender Risk Challenge packs", () => {
     for (const eventType of ["challenge_start", "challenge_doc_open", "challenge_profile_edit", "challenge_run", "challenge_complete", "challenge_export", "challenge_to_checkout"]) {
       assert.equal(parseTrackPayload({ eventType, path: "/challenge" })?.eventType, eventType);
     }
+  });
+
+  it("runs the challenge without a live Anthropic call and keeps the route rate-limited", async () => {
+    const report = await analyseChallengePack("civil-infrastructure", DEFAULT_PROFILE);
+    assert.equal(report.engine, "deterministic");
+    assert.equal(report.analysisMode, "parser");
+    const packSource = await readSource("src/lib/challenge-packs.ts", "utf8");
+    const routeSource = await readSource("src/app/api/challenge/route.ts", "utf8");
+    assert.match(packSource, /includeLlm:\s*false/);
+    assert.doesNotMatch(packSource, /enrichWithLlm|api\.anthropic\.com/);
+    assert.doesNotMatch(routeSource, /enrichWithLlm|api\.anthropic\.com|includeLlm:\s*true/);
+    assert.match(routeSource, /allowRequest\(`challenge:/);
+    assert.match(routeSource, /allowGlobal\("challenge"/);
+    assert.match(routeSource, /liveAi:\s*false/);
   });
 
   it("labels every challenge PDF as a fictional sample", async () => {

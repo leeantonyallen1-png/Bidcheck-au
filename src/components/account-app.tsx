@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   EMPTY_COMPANY_PROFILE,
   credentialSummary,
@@ -47,7 +47,13 @@ export function AccountApp() {
       setEmail(data.email);
       setPlan(data.plan);
       if (data.profile) {
-        setProfile({ ...EMPTY_COMPANY_PROFILE, ...data.profile, licences: data.profile.licences ?? [] });
+        setProfile({
+          ...EMPTY_COMPANY_PROFILE,
+          ...data.profile,
+          licences: data.profile.licences ?? [],
+          insurances: data.profile.insurances ?? [],
+          prequalificationRows: data.profile.prequalificationRows ?? [],
+        });
         cacheAccountProfile(companyProfileToAnalysis(data.profile));
         if (localStorage.getItem("bidcheck_profile_session_override") !== "1") {
           applyAccountProfile(companyProfileToAnalysis(data.profile));
@@ -260,10 +266,48 @@ export function AccountApp() {
               <ExpiryField label="WC expiry date" value={profile.wcExpiry} onChange={(wcExpiry) => setProfile({ ...profile, wcExpiry })} />
               <label>Plant / contract works<input value={profile.plantLimit} onChange={(event) => setProfile({ ...profile, plantLimit: event.target.value })} /></label>
               <label>Licences<textarea value={profile.licencesNotes} onChange={(event) => setProfile({ ...profile, licencesNotes: event.target.value })} /></label>
-              <label>Licence kind<input value={profile.licences[0]?.kind ?? ""} onChange={(event) => setProfile({ ...profile, licences: [{ kind: event.target.value, number: profile.licences[0]?.number ?? "", expiry: profile.licences[0]?.expiry ?? "" }] })} /></label>
-              <label>Licence number<input value={profile.licences[0]?.number ?? ""} onChange={(event) => setProfile({ ...profile, licences: [{ kind: profile.licences[0]?.kind ?? "", number: event.target.value, expiry: profile.licences[0]?.expiry ?? "" }] })} /></label>
-              <ExpiryField label="Licence expiry" value={profile.licences[0]?.expiry ?? ""} onChange={(expiry) => setProfile({ ...profile, licences: [{ kind: profile.licences[0]?.kind ?? "", number: profile.licences[0]?.number ?? "", expiry }] })} />
-              <label>Prequalifications<input value={profile.prequalifications} onChange={(event) => setProfile({ ...profile, prequalifications: event.target.value })} /></label>
+              <RegisterBlock
+                title="Licence register"
+                addLabel="Add licence"
+                onAdd={() => setProfile({ ...profile, licences: [...profile.licences, { kind: "", number: "", expiry: "" }] })}
+              >
+                {profile.licences.map((licence, index) => (
+                  <div className="register-row" key={`licence-${index}`}>
+                    <label>Licence kind<input value={licence.kind} onChange={(event) => setProfile({ ...profile, licences: profile.licences.map((item, itemIndex) => itemIndex === index ? { ...item, kind: event.target.value } : item) })} /></label>
+                    <label>Licence number<input value={licence.number} onChange={(event) => setProfile({ ...profile, licences: profile.licences.map((item, itemIndex) => itemIndex === index ? { ...item, number: event.target.value } : item) })} /></label>
+                    <ExpiryField label="Licence expiry" value={licence.expiry} onChange={(expiry) => setProfile({ ...profile, licences: profile.licences.map((item, itemIndex) => itemIndex === index ? { ...item, expiry } : item) })} />
+                    <button className="btn btn-line" type="button" onClick={() => setProfile({ ...profile, licences: profile.licences.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button>
+                  </div>
+                ))}
+              </RegisterBlock>
+              <RegisterBlock
+                title="Insurance register"
+                addLabel="Add insurance"
+                onAdd={() => setProfile({ ...profile, insurances: [...profile.insurances, { kind: "", limit: "", expiry: "" }] })}
+              >
+                {profile.insurances.map((insurance, index) => (
+                  <div className="register-row" key={`insurance-${index}`}>
+                    <label>Insurance kind<input value={insurance.kind} onChange={(event) => setProfile({ ...profile, insurances: profile.insurances.map((item, itemIndex) => itemIndex === index ? { ...item, kind: event.target.value } : item) })} /></label>
+                    <label>Limit<input value={insurance.limit} onChange={(event) => setProfile({ ...profile, insurances: profile.insurances.map((item, itemIndex) => itemIndex === index ? { ...item, limit: event.target.value } : item) })} /></label>
+                    <ExpiryField label="Insurance expiry" value={insurance.expiry} onChange={(expiry) => setProfile({ ...profile, insurances: profile.insurances.map((item, itemIndex) => itemIndex === index ? { ...item, expiry } : item) })} />
+                    <button className="btn btn-line" type="button" onClick={() => setProfile({ ...profile, insurances: profile.insurances.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button>
+                  </div>
+                ))}
+              </RegisterBlock>
+              <RegisterBlock
+                title="Prequalification register"
+                addLabel="Add prequalification"
+                onAdd={() => setProfile({ ...profile, prequalificationRows: [...profile.prequalificationRows, { name: "", reference: "", expiry: "" }] })}
+              >
+                {profile.prequalificationRows.map((row, index) => (
+                  <div className="register-row" key={`prequal-${index}`}>
+                    <label>Prequalification<input value={row.name} onChange={(event) => setProfile({ ...profile, prequalificationRows: profile.prequalificationRows.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} /></label>
+                    <label>Reference<input value={row.reference} onChange={(event) => setProfile({ ...profile, prequalificationRows: profile.prequalificationRows.map((item, itemIndex) => itemIndex === index ? { ...item, reference: event.target.value } : item) })} /></label>
+                    <ExpiryField label="Prequalification expiry" value={row.expiry} onChange={(expiry) => setProfile({ ...profile, prequalificationRows: profile.prequalificationRows.map((item, itemIndex) => itemIndex === index ? { ...item, expiry } : item) })} />
+                    <button className="btn btn-line" type="button" onClick={() => setProfile({ ...profile, prequalificationRows: profile.prequalificationRows.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button>
+                  </div>
+                ))}
+              </RegisterBlock>
               <label>Certifications<input value={profile.certifications} onChange={(event) => setProfile({ ...profile, certifications: event.target.value })} /></label>
               <label>Standard exclusions<textarea value={profile.standardExclusions} onChange={(event) => setProfile({ ...profile, standardExclusions: event.target.value })} /></label>
               <label>Capacity<input value={profile.capacity} onChange={(event) => setProfile({ ...profile, capacity: event.target.value })} /></label>
@@ -327,6 +371,28 @@ export function AccountApp() {
           </section>
         </>
       )}
+    </div>
+  );
+}
+
+function RegisterBlock({
+  title,
+  addLabel,
+  onAdd,
+  children,
+}: {
+  title: string;
+  addLabel: string;
+  onAdd: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="register-block">
+      <strong>{title}</strong>
+      {children}
+      <button className="btn btn-secondary" type="button" onClick={onAdd}>
+        {addLabel}
+      </button>
     </div>
   );
 }

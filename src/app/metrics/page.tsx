@@ -32,11 +32,18 @@ export default async function MetricsPage({
         <li>Demo completion rate: {(metrics.demoCompletionRate * 100).toFixed(1)}%</li>
         <li>Challenge to checkout: {metrics.challengeToCheckout}</li>
         <li>Checkout starts: {metrics.checkoutStarts}</li>
-        <li>Revenue from stored Stripe events: A${(metrics.paidEvents / 100).toFixed(2)}</li>
+        <li>
+          Revenue from stored Stripe events:{" "}
+          {metrics.paidEvents == null ? "disabled until approved" : `A$${(metrics.paidEvents / 100).toFixed(2)}`}
+        </li>
+        <li>Checkout signals already recorded: {metrics.paidConversionSignals}</li>
         <li>Accounts with saved tenders: {metrics.accountsWithSavedTenders}</li>
         <li>Saved tenders: {metrics.savedTenders}</li>
         <li>Saved tender versions: {metrics.savedVersions}</li>
-        <li>Cancelled subscriptions: {metrics.cancelledSubscriptions}</li>
+        <li>
+          Cancelled subscriptions:{" "}
+          {metrics.cancelledSubscriptions == null ? "disabled until approved" : metrics.cancelledSubscriptions}
+        </li>
         <li>Logged AI scans: {metrics.analysisScansLogged}</li>
         <li>Input tokens: {metrics.inputTokens}</li>
         <li>Output tokens: {metrics.outputTokens}</li>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { userFromRequest } from "@/lib/auth";
 import { assertSameOrigin } from "@/lib/rate-limit";
+import { sanitizeActionOwner } from "@/lib/action-tracking";
 import type { AnalysisReport } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -56,7 +57,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     "SELECT checklist_json FROM tender_versions WHERE tender_id = $1 AND version_number = $2",
     [id, owned.rows[0].latest_version],
   );
-  const merged = body?.checklist ? { ...(current?.rows[0]?.checklist_json ?? {}), ...body.checklist } : null;
+  const incoming = body?.checklist ? sanitizeChecklistActions(body.checklist) : null;
+  const merged = incoming ? { ...(current?.rows[0]?.checklist_json ?? {}), ...incoming } : null;
   await query(
     `UPDATE tender_versions
      SET checklist_json = COALESCE($3::jsonb, checklist_json),
@@ -71,6 +73,22 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   );
   await query("UPDATE tenders SET updated_at = NOW() WHERE id = $1", [id]);
   return NextResponse.json({ ok: true });
+}
+
+function sanitizeChecklistActions(checklist: Record<string, unknown>): Record<string, unknown> {
+  const actions = checklist.actions;
+  if (!actions || typeof actions !== "object" || Array.isArray(actions)) return checklist;
+  const next: Record<string, unknown> = {};
+  for (const [id, value] of Object.entries(actions as Record<string, unknown>)) {
+    if (!value || typeof value !== "object") continue;
+    const row = value as { owner?: unknown; status?: unknown; note?: unknown };
+    next[id] = {
+      owner: sanitizeActionOwner(row.owner),
+      status: row.status,
+      note: typeof row.note === "string" ? row.note.slice(0, 400) : "",
+    };
+  }
+  return { ...checklist, actions: next };
 }
 
 export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {

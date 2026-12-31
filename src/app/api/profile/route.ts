@@ -83,9 +83,23 @@ function sanitizeCompanyProfile(input: Partial<SavedCompanyProfile> | null): Sav
     iso14001: Boolean(next.iso14001),
     licencesNotes: String(next.licencesNotes ?? "").slice(0, 500),
     licences: Array.isArray(next.licences)
-      ? next.licences.slice(0, 12).map((item) => ({
+      ? next.licences.slice(0, 20).map((item) => ({
           kind: String(item?.kind ?? "").slice(0, 80),
           number: String(item?.number ?? "").slice(0, 40),
+          expiry: dateOrEmpty(item?.expiry),
+        }))
+      : [],
+    insurances: Array.isArray(next.insurances)
+      ? next.insurances.slice(0, 20).map((item) => ({
+          kind: String(item?.kind ?? "").slice(0, 80),
+          limit: String(item?.limit ?? "").slice(0, 40),
+          expiry: dateOrEmpty(item?.expiry),
+        }))
+      : [],
+    prequalificationRows: Array.isArray(next.prequalificationRows)
+      ? next.prequalificationRows.slice(0, 20).map((item) => ({
+          name: String(item?.name ?? "").slice(0, 80),
+          reference: String(item?.reference ?? "").slice(0, 80),
           expiry: dateOrEmpty(item?.expiry),
         }))
       : [],

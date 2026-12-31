@@ -206,7 +206,7 @@ function ActionPanel({
           <strong>{action.title}</strong>
           <input
             aria-label={`Owner for ${action.title}`}
-            placeholder="Owner name or email"
+            placeholder="Owner name or role"
             value={action.owner}
             onChange={(event) => onChange(actions.map((item) => (item.id === action.id ? { ...item, owner: event.target.value } : item)))}
             onBlur={() => void save(actions)}
