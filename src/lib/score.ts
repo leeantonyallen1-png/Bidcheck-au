@@ -1,3 +1,4 @@
+import { classifyReturnable } from "./llm-merge";
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
 import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
 import {
@@ -29,10 +30,14 @@ export function buildReport(options: {
   const { parsed, profile } = options;
   const compliance = withRegistrationGap(
     withMissingInformation(
-      dedupeCompliance(withObligations(buildCompliance(parsed, profile), parsed.obligations ?? [], profile)),
+      dedupeCompliance(deriveAiInsurance(withObligations(buildCompliance(parsed, profile), parsed.obligations ?? [], profile), parsed, profile)),
       options.missingDocuments ?? null,
     ),
   );
+  parsed.schedules = parsed.schedules.map((item) => {
+    const requiredStatus = classifyReturnable(`${item.name}. ${item.description ?? ""}. ${item.citation?.excerpt ?? ""}`, item.requiredStatus);
+    return { ...item, requiredStatus, required: requiredStatus === "required" };
+  });
   const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
 
   return {
@@ -79,6 +84,7 @@ export function buildReport(options: {
     evaluationCriteria: parsed.evaluationCriteria ?? [],
     assessmentDate: profile.assessmentDate,
     jurisdiction: parsed.jurisdiction,
+    siteVisitAttended: Boolean(profile.siteVisitAttended || profile.siteVisitStatus === "yes"),
     contractForm: parsed.contractForm ?? null,
     issuingOrganisation: parsed.issuingOrganisation ?? parsed.principal,
     headContractPrincipal: parsed.headContractPrincipal ?? null,
@@ -562,7 +568,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   }
 
   if (!aiCanonical) return items;
-  return reconcileLegacyRows(items, parsed);
+  return reconcileLegacyRows(items.filter((row) => row.category !== "Insurance" && row.category !== "Licence"), parsed);
 }
 
 function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): ComplianceItem[] {
@@ -573,11 +579,12 @@ function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): Com
       continue;
     }
     const citationText = `${row.citation?.excerpt ?? ""} ${row.requirement}`;
-    const carriedByOtherParty = /held by the principal|principal(?:'s| is to| shall) (?:arrange|provide|carry)|head contractor(?:'s| is to| shall) (?:arrange|provide|carry)/i.test(citationText);
-    const insuranceType = insuranceTypeOf(row.requirement);
-    const matchingFinding = (parsed.obligations ?? []).find((item) => insuranceTypeOf(`${item.requirement} ${item.detail}`) === insuranceType);
+    const carriedByOtherParty = otherPartyHolds(citationText);
+    const insuranceType = insuranceTypesOf(row.requirement)[0] ?? null;
+    const matchingFinding = (parsed.obligations ?? []).find((item) => insuranceTypesOf(`${item.requirement} ${item.detail} ${item.citation.excerpt}`).includes(insuranceType ?? ""));
     const findingText = matchingFinding ? `${matchingFinding.requirement} ${matchingFinding.detail} ${matchingFinding.citation.excerpt}` : "";
-    const carriedByFinding = /held by the principal|principal(?:'s| is to| shall) (?:arrange|provide|carry)|head contractor(?:'s| is to| shall) (?:arrange|provide|carry)/i.test(findingText);
+    const sourceText = `${findingText} ${parsed.obligations?.map((item) => item.citation.excerpt).join(" ") ?? ""}`;
+    const carriedByFinding = otherPartyHolds(sourceText) && insuranceTypesOf(sourceText).includes(insuranceType ?? "");
     const citationMentionsType = insuranceType ? new RegExp(insuranceType.replace(/_/g, "[\\s'-]*"), "i").test(row.citation?.excerpt ?? "") : false;
     const mentioned = Boolean(matchingFinding) && citationMentionsType;
     if (carriedByOtherParty || carriedByFinding || !mentioned) {
@@ -592,16 +599,53 @@ function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): Com
   return kept;
 }
 
-function insuranceTypeOf(value: string): string | null {
-  if (/public liability/i.test(value)) return "public liability";
-  if (/workers.?compensation/i.test(value)) return "workers compensation";
-  if (/professional indemnity/i.test(value)) return "professional indemnity";
-  if (/contract works/i.test(value)) return "contract works";
-  if (/motor|plant/i.test(value)) return "motor vehicle";
-  if (/electrical/i.test(value)) return "electrical";
-  if (/plumb/i.test(value)) return "plumbing";
-  if (/builder/i.test(value)) return "builder";
-  return null;
+function insuranceTypesOf(value: string): string[] {
+  const types: string[] = [];
+  if (/public liability/i.test(value)) types.push("public liability");
+  if (/workers.?compensation/i.test(value)) types.push("workers compensation");
+  if (/professional indemnity/i.test(value)) types.push("professional indemnity");
+  if (/contract works/i.test(value)) types.push("contract works");
+  if (/motor|plant/i.test(value)) types.push("motor vehicle");
+  if (/electrical/i.test(value)) types.push("electrical");
+  if (/plumb/i.test(value)) types.push("plumbing");
+  if (/builder/i.test(value)) types.push("builder");
+  return types;
+}
+
+function otherPartyHolds(value: string): boolean {
+  return /held by the principal|principal(?:'s| is to| shall| will) (?:arrange|provide|carry|maintain|hold)|head contractor(?:'s| is to| shall| will) (?:arrange|provide|carry|maintain|hold)|not required to arrange|tenderer is not required/i.test(value);
+}
+
+function deriveAiInsurance(items: ComplianceItem[], parsed: ParsedTender, profile: CompanyProfile): ComplianceItem[] {
+  if (!parsed.aiCanonical) return items;
+  const next = [...items];
+  for (const obligation of parsed.obligations ?? []) {
+    const types = obligation.requirement + " " + obligation.detail + " " + obligation.citation.excerpt;
+    if (otherPartyHolds(types)) continue;
+    for (const type of insuranceTypesOf(types)) {
+      if (next.some((item) => insuranceTypesOf(item.requirement).includes(type))) continue;
+      const meets = type === "public liability"
+        ? profileLiabilityMillions(profile) >= (Number(types.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? 0) || 0)
+        : type === "workers compensation"
+          ? Boolean(profile.workersComp)
+          : false;
+      next.push({
+        id: `ai-${type.replace(/\s+/g, "-")}`,
+        requirement: type.replace(/\b\w/g, (char) => char.toUpperCase()),
+        category: "Insurance",
+        findingClass: obligation.findingClass,
+        status: "check",
+        detail: meets
+          ? `Profile says current, certificate still to attach. Coverage comparison: meets.`
+          : `Confirm coverage against the tender requirement. Coverage comparison: ${profile.profileUnknown ? "unknown" : "insufficient"}.`,
+        citation: obligation.citation,
+        selfReported: meets,
+        evidenceState: meets ? "self_reported" : "unverified",
+        coverageComparison: meets ? "meets" : profile.profileUnknown ? "unknown" : "insufficient",
+      });
+    }
+  }
+  return next.filter((item) => !(item.category === "Insurance" && otherPartyHolds(`${item.requirement} ${item.detail} ${item.citation?.excerpt ?? ""}`)));
 }
 
 function dedupeCompliance(items: ComplianceItem[]): ComplianceItem[] {
@@ -614,18 +658,19 @@ function dedupeCompliance(items: ComplianceItem[]): ComplianceItem[] {
 }
 
 function withRegistrationGap(items: ComplianceItem[]): ComplianceItem[] {
-  const registration = items.find((item) => /portal|prequal|registration/i.test(item.requirement) && item.status !== "pass");
+  const registration = items.find((item) => item.kind === "registration_required" && item.status !== "pass");
   if (!registration) return items;
-  if (items.some((item) => item.findingClass === "missing_information" && /registration/i.test(item.requirement))) return items;
+  if (items.some((item) => item.id === "unconfirmed-registration")) return items;
   return [
     {
-      id: "missing-registration",
+      id: "unconfirmed-registration",
       requirement: "Registration status unconfirmed",
-      category: "Missing Information",
-      findingClass: "missing_information",
+      category: "Unconfirmed information",
+      findingClass: "desirable",
       status: "check",
       detail: `${registration.requirement} cannot be confirmed from the uploaded documents.`,
       citation: registration.citation,
+      kind: "registration_required",
     },
     ...items,
   ];
@@ -728,7 +773,7 @@ function scoreTender(
     reasons.push("Closing date was not cleanly extracted. Check the cover and lodgement clause before committing bid time.");
   }
 
-  const briefing = parsed.dates.find((item) => item.id === "briefing" && item.mandatory);
+  const briefing = parsed.dates.find((item) => item.id === "briefing" && (item.mandatory || profile.siteVisitAttended || profile.siteVisitStatus === "yes"));
   if (briefing) {
     const briefingDate = parseAuDate(briefing.value);
     if (briefingDate && briefingDate.getTime() < assessmentDate(profile).getTime() - 86_400_000) {
@@ -818,6 +863,7 @@ function scoreTender(
 
   const unresolvedMandatory = compliance
     .filter((row) => row.findingClass === "hard_blocker" && row.status !== "pass")
+    .filter((row) => !(row.kind === "site_attendance" && (profile.siteVisitAttended || profile.siteVisitStatus === "yes")))
     .filter((row) => !hardBlockers.some((blocker) => blocker.includes(row.requirement)))
     .slice(0, 3);
   if (unresolvedMandatory.length) {

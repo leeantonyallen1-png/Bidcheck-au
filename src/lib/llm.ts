@@ -2,6 +2,7 @@ import type { CompanyProfile, DateItem, EstimatorBriefing, MissingDocumentWarnin
 
 export type LlmContext = {
   dates: DateItem[];
+  assessmentDate?: string;
   profile: CompanyProfile;
   missingDocuments: MissingDocumentWarning | null;
   unreadDocuments: string[];
@@ -79,7 +80,11 @@ export async function enrichWithLlm(pages: PageText[], context?: LlmContext): Pr
   if (!provider) return null;
   const dossier = buildAnalysisContext(pages);
   const effectiveDates = (context?.dates ?? [])
-    .map((item) => `${item.label}: ${item.value}${item.supersededBy ? ` (supersedes earlier dates; controlled by ${item.supersededBy})` : ""}`)
+    .map((item) => {
+      const due = item.date ?? item.value;
+      const passed = context?.assessmentDate && /\d{4}-\d{2}-\d{2}/.test(due) && due.slice(0, 10) < context.assessmentDate ? "PASSED" : "FUTURE";
+      return `${item.label}: ${item.value}${item.supersededBy ? ` (supersedes earlier dates; controlled by ${item.supersededBy})` : ""} [${passed} as at ${context?.assessmentDate ?? "today"}]`;
+    })
     .join("\n");
   const profile = context?.profile;
   const profileLine = profile
@@ -92,6 +97,7 @@ Read the extracted RFT excerpts and return JSON only, with keys:
 - takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
 Use the EFFECTIVE DATES below. Addendum dates override conflicting base-document dates.
 Do not tell the estimator to attend a site visit if the profile says the visit was attended.
+Do not instruct the estimator to meet a deadline marked PASSED. If clarification has passed, say to price an allowance, state a departure, or decide whether to contact the buyer. Label clarification questions as questions only if the buyer still accepts them.
 Do not ask a clarification that an uploaded addendum already answered.
 Do not claim a document is missing merely because some pages were not analysed. If documents could not be extracted, omit that claim from the summary.
 Do not invent dates, insurance limits, or licences that are not in the text.
@@ -273,11 +279,27 @@ function parseEnrichment(raw: string): LlmEnrichment | null {
       console.error("BidCheck AI analysis returned no summary");
       return null;
     }
-    return { summary, clarificationQuestions, takeaways };
+    return sanitiseBriefing({ summary, clarificationQuestions, takeaways });
   } catch (error) {
     console.error("BidCheck AI analysis returned invalid JSON", error instanceof Error ? error.message : "parse error");
     return null;
   }
+}
+
+function sanitiseBriefing(briefing: LlmEnrichment): LlmEnrichment {
+  const rewrite = (value: string) =>
+    /\b(?:submit|lodge|send).{0,40}(?:question|clarification).{0,40}(?:before|by)\b/i.test(value) && /passed|closed|expired/i.test(value)
+      ? "Clarification has closed. Price an allowance, state a departure, or decide whether to contact the buyer."
+      : value;
+  return {
+    summary: rewrite(briefing.summary),
+    clarificationQuestions: briefing.clarificationQuestions.map(rewrite),
+    takeaways: briefing.takeaways.map((item) =>
+      /\b(?:submit|ask).{0,30}question/i.test(item)
+        ? "If clarification is still open, ask the buyer; otherwise price an allowance or state a departure."
+        : rewrite(item),
+    ),
+  };
 }
 
 function asStringList(value: unknown, limit: number): string[] {

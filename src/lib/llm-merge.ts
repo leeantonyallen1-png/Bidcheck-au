@@ -166,6 +166,11 @@ function verifiedItems(
       findingClass: stageToFinding(reconcileStage(item, findingClass)),
       citation,
       profileCheck: item.profileCheck ?? "document",
+      kind: (/intention to tender|register(?:ing)? (?:an )?intention|registration required to receive addenda/i.test(`${item.text} ${item.quote}`)
+        ? "registration_required"
+        : /site visit|site briefing|attendance register/i.test(`${item.text} ${item.quote}`)
+          ? "site_attendance"
+          : "document") as "registration_required" | "site_attendance" | "document",
     }];
   });
 }
@@ -204,10 +209,7 @@ function mergeReturnables(
     const citation = cite("submission", item.quote, item.file, item.page, item.name, item.clause);
     if (!citation) continue;
     if (kept.some((existing) => sameText(existing.name, item.name))) continue;
-    const source = `${item.quote} ${citation.excerpt} ${item.description}`;
-    const optional = item.requiredStatus === "optional" || (/\b(?:optional|alternative offer|may submit)\b/i.test(source) && !/\b(?:must|shall|required)\b/i.test(source));
-    const conditional = item.requiredStatus === "conditional" || /\b(?:if applicable|where applicable|if tendering)\b/i.test(source);
-    const requiredStatus = optional ? "optional" : conditional ? "conditional" : item.requiredStatus;
+    const requiredStatus = classifyReturnable(`${item.name}. ${item.quote}. ${citation.excerpt}. ${item.description}`, item.requiredStatus);
     if (obligations.some((obligation) => sameText(obligation.requirement, item.name) && requiredStatus === "optional")) continue;
     kept.push({
       id: `ret-${index + 1}`,
@@ -220,6 +222,19 @@ function mergeReturnables(
     });
   }
   return kept;
+}
+
+export function classifyReturnable(source: string, declared?: ScheduleItem["requiredStatus"]): NonNullable<ScheduleItem["requiredStatus"]> {
+  const sentences = source.split(/(?<=[.;])\s+/);
+  const optionalSentence = sentences.some((sentence) =>
+    /\b(?:optional|alternative offer|alternative tender|may submit|may be submitted)\b/i.test(sentence) &&
+    !/\b(?:not optional|mandatory)\b/i.test(sentence),
+  );
+  if (optionalSentence || declared === "optional") return "optional";
+  if (declared === "conditional" || sentences.some((sentence) => /\b(?:if applicable|where applicable|if tendering|if the tenderer chooses)\b/i.test(sentence))) {
+    return "conditional";
+  }
+  return declared ?? "required";
 }
 
 function mergeDates(
@@ -254,9 +269,10 @@ function mergeDates(
       mandatory: extracted.mandatory ?? (id === "closing" || (id === "briefing" && /mandatory/i.test(extracted.quote))),
       citation,
       calendarNote: null,
-      supersededValue: extracted.superseded.join("; ") || null,
-      supersededValues: extracted.superseded.length ? extracted.superseded : null,
-      supersededBy: extracted.changedBy,
+      supersededValue: extracted.superseded.join("; ") || rule?.supersededValue || null,
+      supersededValues: extracted.superseded.length ? extracted.superseded : rule?.supersededValues ?? null,
+      supersededBy: extracted.changedBy ?? rule?.supersededBy ?? null,
+      supersededCitation: rule?.supersededCitation ?? null,
       verificationWarning: documentDateConflict(extracted) ? "Two verified statements in the documents disagree on this date. Check the cited pages." : null,
     };
     const index = next.findIndex((entry) => entry.id === id);
@@ -332,9 +348,10 @@ function reconcileStage(item: CitedItem, fallback: "hard_blocker" | "pre_award" 
 }
 
 function inferStage(text: string, fallback: "hard_blocker" | "pre_award" | "post_award"): "hard_blocker" | "pre_award" | "post_award" {
-  if (/\b(?:with the tender|at lodgement|with the submission|lodged with|returnable schedule)\b/i.test(text)) return "hard_blocker";
-  if (/\b(?:prior to award|before award|before contract execution|before execution)\b/i.test(text)) return "pre_award";
-  if (/\b(?:before commencing|prior to commencement|after award|during the works|before starting)\b/i.test(text)) return "post_award";
+  const cleaned = text.replace(/\b(?:separate from|other than|not)\b[^.]{0,80}\b(?:lodged with|with the tender)\b/gi, " ");
+  if (/\b(?:if successful|before the contract is executed|before contract execution|prior to award|before award|before execution)\b/i.test(cleaned)) return "pre_award";
+  if (/\b(?:before commencing|prior to commencement|after award|during the works|before starting)\b/i.test(cleaned)) return "post_award";
+  if (/\b(?:with the tender|at lodgement|with the submission|lodged with|returnable schedule)\b/i.test(cleaned)) return "hard_blocker";
   return fallback;
 }
 

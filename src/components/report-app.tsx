@@ -346,7 +346,6 @@ export function ReportApp({
 
   const close = closingFacts(report);
   const tally = complianceTally(report);
-  const preAwardGaps = shownCompliance(report).filter((item) => item.findingClass === "pre_award" && item.status !== "pass").length;
   const locked = report.preview;
   const briefing = briefingStatus(report);
   const contract = contractForm(report);
@@ -568,9 +567,7 @@ export function ReportApp({
             Compliance Tally
           </div>
           {locked ? (
-            <strong className="nums">
-              {report.openMandatoryCheckCount ?? 0} checks · {preAwardGaps} pre-award gaps
-            </strong>
+            <strong>Checks and pre-award gaps are available in the full report.</strong>
           ) : (
             <div className="tally">
               <span><i className="dot pass" />{tally.pass} Pass</span>
@@ -848,8 +845,7 @@ export function ReportApp({
           <h2>Commercial and contract red flags</h2>
           {locked ? (
             <p className="muted">
-              {report.redFlagCount} red flag{report.redFlagCount === 1 ? "" : "s"} found. Titles, detail and page
-              citations unlock with a paid analysis.
+              Commercial red flags are available in the full report.
             </p>
           ) : report.redFlags.length === 0 ? (
             <p className="muted">No standard commercial red flags were extracted. Still read the Special Conditions.</p>
