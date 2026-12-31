@@ -230,6 +230,7 @@ function parseClock(value: string): { hours: number; minutes: number } | null {
 }
 
 function zoneId(label: string | null | undefined): string | null {
+  if (label && /queensland|\bQLD\b|brisbane/i.test(label)) return "Australia/Brisbane";
   const zone = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
   return zone ? TZID[zone] ?? null : null;
 }

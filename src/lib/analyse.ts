@@ -1,4 +1,6 @@
-import { enrichWithLlm, pagesNotAnalysed } from "./llm";
+import { enrichWithLlm, pagesNotAnalysed, takeLastLlmUsage } from "./llm";
+import { mergeStructuredExtraction, missingFromExtraction } from "./llm-merge";
+import { extractStructured, takeStructuredUsage } from "./structured-extract";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
 import { parseTender } from "./parser";
 import { extractPdfPages, PdfExtractError } from "./pdf-extract";
@@ -47,6 +49,13 @@ export async function analysePdfPack(options: {
     throw new PdfExtractError("None of the uploaded PDFs had extractable text.");
   }
   const parsed = parseTender(pages);
+  if (parsed.jurisdiction === "QLD") {
+    parsed.timezoneLabel = `${parsed.timezoneLabel} Queensland`;
+    parsed.dates = parsed.dates.map((item) => ({
+      ...item,
+      timezone: item.timezone ? `${item.timezone} Queensland` : "Queensland",
+    }));
+  }
   const profile = { ...DEFAULT_PROFILE, ...sanitizeProfile(options.profile) };
   const fileNames = options.files.map((file) => file.fileName);
   const fileName = fileNames.length === 1 ? fileNames[0] : `${fileNames[0]} + ${fileNames.length - 1} more`;
@@ -64,17 +73,30 @@ export async function analysePdfPack(options: {
   const unreadPages = pages
     .filter((page) => page.text.replace(/[^A-Za-z]/g, "").length < 12)
     .map((page) => `Page ${page.page} of ${page.fileName ?? "document"}: not read, check manually`);
+  let reducedAccuracy = false;
+  let structuredMissing = missingDocuments;
+  if (options.includeLlm === true) {
+    try {
+      const extraction = await extractStructured(pages);
+      if (!extraction) throw new Error("structured extraction unavailable");
+      mergeStructuredExtraction(parsed, extraction, pages);
+      structuredMissing = missingFromExtraction(extraction, pages) ?? missingDocuments;
+    } catch (error) {
+      reducedAccuracy = true;
+      console.error("Structured extraction failed", error instanceof Error ? error.message : "unknown error");
+    }
+  }
   const llm =
-    options.includeLlm === true
+    options.includeLlm === true && !reducedAccuracy
       ? await enrichWithLlm(pages, {
           dates: parsed.dates,
           profile,
-          missingDocuments,
+          missingDocuments: structuredMissing,
           unreadDocuments,
           pagesNotAnalysed: omitted,
         })
       : null;
-  return buildReport({
+  const report = buildReport({
     parsed,
     profile,
     fileName,
@@ -84,11 +106,27 @@ export async function analysePdfPack(options: {
     engine: llm ? "hybrid" : "deterministic",
     llmSummary: llm?.summary ? correctClosingSummary(llm.summary, parsed.dates) : llm?.summary,
     briefing: llm,
-    missingDocuments,
+    missingDocuments: structuredMissing,
     unreadDocuments,
     pagesNotAnalysed: omitted,
     unreadPages,
   });
+  if (reducedAccuracy) {
+    report.summary = `Reduced accuracy mode. ${report.summary}`;
+    report.reasons = ["Reduced accuracy mode: the structured model call failed, so the rule-based parser was used.", ...report.reasons];
+  }
+  const structuredUsage = takeStructuredUsage();
+  const notesUsage = takeLastLlmUsage();
+  if (structuredUsage || notesUsage) {
+    const { rememberAnalysisUsage } = await import("./llm");
+    rememberAnalysisUsage({
+      model: structuredUsage?.model ?? notesUsage?.model ?? "claude-sonnet-5-6",
+      inputTokens: (structuredUsage?.inputTokens ?? 0) + (notesUsage?.inputTokens ?? 0),
+      outputTokens: (structuredUsage?.outputTokens ?? 0) + (notesUsage?.outputTokens ?? 0),
+      estimatedCostUsd: Number(((structuredUsage?.estimatedCostUsd ?? 0) + (notesUsage?.estimatedCostUsd ?? 0)).toFixed(6)),
+    });
+  }
+  return report;
 }
 
 export function toPreviewReport(report: AnalysisReport): AnalysisReport {
@@ -182,6 +220,17 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
   if (typeof input.licenceJurisdiction === "string") next.licenceJurisdiction = input.licenceJurisdiction.slice(0, 40);
   if (typeof input.performanceSecurityCapacity === "string") next.performanceSecurityCapacity = input.performanceSecurityCapacity.slice(0, 80);
   if (typeof input.otherCompetencies === "string") next.otherCompetencies = input.otherCompetencies.slice(0, 240);
+  if (typeof input.workersCompJurisdiction === "string") next.workersCompJurisdiction = input.workersCompJurisdiction.slice(0, 40);
+  if (Array.isArray(input.licences)) {
+    next.licences = input.licences
+      .filter((item) => item && typeof item.name === "string" && typeof item.jurisdiction === "string")
+      .slice(0, 12)
+      .map((item) => ({
+        name: item.name.slice(0, 80),
+        jurisdiction: item.jurisdiction.slice(0, 40),
+        expiry: typeof item.expiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.expiry) ? item.expiry : undefined,
+      }));
+  }
   for (const key of ["plExpiry", "piExpiry", "wcExpiry", "electricalLicenceExpiry"] as const) {
     if (typeof input[key] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input[key] as string)) next[key] = input[key];
   }

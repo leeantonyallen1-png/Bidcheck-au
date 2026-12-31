@@ -430,8 +430,10 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         status: "check",
         detail: fieldUnknown(profile, profile.motorVehiclePlantStatus)
           ? "Your profile does not say whether motor vehicle or mobile plant cover is held. Unknown is not treated as met."
-          : profile.motorVehiclePlant
+          : profile.motorVehiclePlant && !/^unknown$/i.test(profile.motorVehiclePlant)
             ? `Motor vehicle / plant cover is noted on the profile (${profile.motorVehiclePlant}). Attach a current certificate of currency.`
+            : /^unknown$/i.test(profile.motorVehiclePlant ?? "")
+              ? "Motor vehicle / plant cover is unknown on the profile. Unknown is not treated as met."
             : "The RFT asks for motor vehicle or mobile plant third-party cover. Confirm the limit and attach a certificate of currency.",
         citation: req.motorVehiclePlantCitation,
       }),
@@ -609,8 +611,10 @@ function scoreTender(
   const hardBlockers: string[] = [];
 
   const closing = parsed.dates.find((item) => item.id === "closing");
-  const closingDate = closing ? parseAuDate(closing.value) : null;
-  if (closingDate) {
+  const closingDate = closing && !closing.verificationWarning ? parseAuDate(closing.value) : null;
+  if (closing?.verificationWarning) {
+    reasons.push(closing.verificationWarning);
+  } else if (closingDate) {
     const days = daysUntilClose(closingDate, assessmentDate(profile));
     if (days < 0) {
       score -= 45;
@@ -626,7 +630,7 @@ function scoreTender(
     } else {
       reasons.push(`${days} days remain until the extracted closing date.`);
     }
-  } else {
+  } else if (!closing?.verificationWarning) {
     score -= 4;
     reasons.push("Closing date was not cleanly extracted. Check the cover and lodgement clause before committing bid time.");
   }

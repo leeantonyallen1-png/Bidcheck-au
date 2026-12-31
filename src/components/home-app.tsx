@@ -484,6 +484,26 @@ export function HomeApp() {
                     <input value={profile.otherCompetencies ?? ""} onChange={(event) => update("otherCompetencies", event.target.value)} />
                   </label>
                   <label>
+                    Workers compensation jurisdiction
+                    <input value={profile.workersCompJurisdiction ?? ""} onChange={(event) => update("workersCompJurisdiction", event.target.value)} />
+                  </label>
+                  <label>
+                    Licences, one per line: name | jurisdiction | YYYY-MM-DD
+                    <textarea
+                      value={(profile.licences ?? []).map((item) => `${item.name} | ${item.jurisdiction} | ${item.expiry ?? ""}`).join("\n")}
+                      onChange={(event) =>
+                        update(
+                          "licences",
+                          event.target.value
+                            .split("\n")
+                            .map((line) => line.split("|").map((part) => part.trim()))
+                            .filter((parts) => parts[0])
+                            .map((parts) => ({ name: parts[0] ?? "", jurisdiction: parts[1] ?? "", expiry: parts[2] || undefined })),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
                     Company name
                     <input
                       value={profile.companyName ?? ""}

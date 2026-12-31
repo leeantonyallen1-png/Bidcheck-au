@@ -56,6 +56,8 @@ export type CompanyProfile = {
   licenceJurisdiction?: string;
   performanceSecurityCapacity?: string;
   otherCompetencies?: string;
+  workersCompJurisdiction?: string;
+  licences?: Array<{ name: string; jurisdiction: string; expiry?: string }>;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";

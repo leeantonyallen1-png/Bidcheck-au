@@ -27,6 +27,10 @@ export function takeLastLlmUsage(): LlmUsage | null {
   return usage;
 }
 
+export function rememberAnalysisUsage(usage: LlmUsage): void {
+  lastUsage = usage;
+}
+
 export function estimateAnthropicCost(inputTokens: number, outputTokens: number): number {
   return Number(((inputTokens / 1_000_000) * 3 + (outputTokens / 1_000_000) * 15).toFixed(6));
 }
