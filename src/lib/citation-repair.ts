@@ -27,6 +27,10 @@ export function repairReportCitations(report: AnalysisReport, pages: PageText[])
     if (clause && !/^(cover page|footnote|appendix|annexure|attachment)\b/i.test(clause) && !citation.excerpt.toLowerCase().includes(clause.toLowerCase()) && !page.text.toLowerCase().includes(clause.toLowerCase())) {
       clause = null;
     }
+    if (!clause || /^(cover page|contents|index)$/i.test(clause) || citation.page === 1 && /contents|index/i.test(page.text.slice(0, 80))) {
+      const body = bodyObligation(pages, finding, citation.excerpt);
+      if (body) return body;
+    }
     return { ...citation, clause };
   };
 
@@ -64,6 +68,25 @@ function findOperativeClause(pages: PageText[], pattern: RegExp): Citation | nul
       excerpt,
       fileName: page.fileName ?? null,
     };
+  }
+  return null;
+}
+
+function bodyObligation(pages: PageText[], finding: string, excerpt: string): Citation | null {
+  const tokens = finding.toLowerCase().match(/[a-z]{4,}/g)?.filter((token) => !/^(signed|form|tender|must|with|submit)$/.test(token)).slice(0, 3) ?? [];
+  const needle = tokens.length ? tokens : excerpt.toLowerCase().match(/[a-z]{5,}/g)?.slice(0, 2) ?? [];
+  if (!needle.length) return null;
+  for (const page of pages) {
+    const chunks = page.text.split(/\n|(?<=\.)\s+/);
+    for (const sentence of chunks) {
+      const lower = sentence.toLowerCase();
+      if (!needle.some((token) => lower.includes(token))) continue;
+      if (!/\b(?:must|shall|required)\b/i.test(sentence)) continue;
+      if (/^\s*(contents|index)\b/i.test(sentence) && !/\bmust\b/i.test(sentence)) continue;
+      const clause = sentence.match(/\bclause\s+\d+(?:\.\d+)+\b/i)?.[0] ?? clauseFromMatch(page.text, sentence) ?? sentence.match(/\b\d+(?:\.\d+)+\b/)?.[0] ?? null;
+      if (!clause || /cover page|contents|index/i.test(clause)) continue;
+      return { page: page.page, clause, excerpt: sentence.replace(/\s+/g, " ").trim(), fileName: page.fileName ?? null };
+    }
   }
   return null;
 }

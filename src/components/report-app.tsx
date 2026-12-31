@@ -728,7 +728,7 @@ export function ReportApp({
               </strong>
               <div className="nums">{report.preview ? "Available in the full report" : dateCardLabel(item)}</div>
               <div className="cite">
-                {item.timezone && !dateCardLabel(item).includes(item.timezone) ? `${item.timezone} · ` : ""}
+                {item.timezone && !new RegExp(`\\b${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? "never"}\\b`, "i").test(dateCardLabel(item)) ? `${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? item.timezone} · ` : ""}
                 {item.calendarNote ? `${item.calendarNote} · ` : ""}
                 {locked ? "Page citation locked" : citeLabel(item.citation, report)}
               </div>
@@ -883,7 +883,7 @@ export function ReportApp({
                       <strong>{item.name}</strong>
                       {(() => {
                         const row = buildActionRegister(report).find((entry) => entry.id === item.id || entry.requirement.toLowerCase().includes(item.name.toLowerCase()));
-                        return row ? ` · ${row.status}` : item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required";
+                        return row ? ` · ${row.status}` : item.description?.startsWith("N/A") ? " · N/A" : item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required";
                       })()}
                       {item.custom ? " · custom" : ""}
                       {item.suggestedOwner ? ` · suggested owner ${item.suggestedOwner}` : ""}

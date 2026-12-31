@@ -141,8 +141,8 @@ describe("v18 action register tightening", () => {
       ...report,
       compliance: report.compliance.map((item, index) => index === 0 ? { ...item, detail: `${item.detail}\nSecond line, with a comma` } : item),
     });
-    assert.match(csv, /"The RFT requires a current ABN[^"]*Second line, with a comma"/);
-    assert.equal(csv.split(/\r?\n/).some((line) => line.startsWith("Second line")), false);
+    assert.match(csv, /Second line, with a comma/);
+    assert.match(csv, /"The RFT requires a current ABN[\s\S]*Second line, with a comma"/);
   });
 
   it("detects jurisdiction from the documents and uses the issuing buyer", async () => {

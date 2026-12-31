@@ -360,20 +360,30 @@ function extractTitle(pages: PageText[], text: string): string {
 }
 
 function cleanTitle(value: string): string {
-  return value
+  const cleaned = value
     .replace(/\s+/g, " ")
     .replace(/[·|]+/g, " ")
     .replace(/\s*(?:Deadline|Address for Delivery|Closing)\s*:.*$/i, "")
     .replace(/^(?:Request for Tender|Invitation to Tender|Invitation to Quote|Subcontract(?:or)? Invitation|Conditions of Tendering|Returnable Schedules)\s*[:\-]?\s*/i, "")
+    .replace(/\b(?:fictitious|fictional sample|for testing only|sample only|not a live tender)[^.]*\.?/gi, "")
     .replace(/^(?:FICTIONAL SAMPLE[^.]*\.?\s*)/i, "")
     .trim();
+  return clipTitle(titleCase(cleaned));
+}
+
+function titleCase(value: string): string {
+  return value.replace(/\b([A-Za-z][A-Za-z'’-]*)\b/g, (word) => {
+    if (/^(of|and|the|for|to|in|on|a|an)$/i.test(word)) return word.toLowerCase();
+    if (/^[A-Z0-9-]{2,}$/.test(word)) return word;
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }).replace(/^[a-z]/, (letter) => letter.toUpperCase());
 }
 
 function clipTitle(value: string): string {
   if (value.length <= 140) return value;
-  const slice = value.slice(0, 140);
+  const slice = value.slice(0, 139);
   const space = slice.lastIndexOf(" ");
-  return (space > 24 ? slice.slice(0, space) : slice).trim();
+  return `${(space > 24 ? slice.slice(0, space) : slice).trim()}…`;
 }
 
 function extractPrincipal(pages: PageText[], text: string): string {
@@ -382,11 +392,19 @@ function extractPrincipal(pages: PageText[], text: string): string {
     .slice(0, 8)
     .map((page) => page.text.split("\n").slice(0, 6).join("\n"))
     .join("\n");
-  const subcontract = /invitation to quote|subcontract/i.test(`${cover}\n${text.slice(0, 1500)}`);
-  const inviting = text.match(/(?:^|\n)\s*(?:Head Contractor|Inviting Contractor)\s*[:\-]\s*([^\n]{3,90})/i);
-  if (subcontract && inviting?.[1]) {
-    const value = tidyPrincipal(inviting[1]);
-    if (acceptablePrincipal(value)) return value;
+  const subcontract = /invitation to quote|subcontract|sub-tender/i.test(`${cover}\n${text.slice(0, 2500)}`);
+  const issuerSignals = [
+    text.match(/(?:^|\n)\s*(?:Head Contractor|Inviting Contractor|Issued by|Invitation sender)\s*[:\-]\s*([^\n]{3,90})/i)?.[1],
+    text.match(/\bContractor\s+(?:means|is)\s+([A-Z][^\n.]{3,90})/i)?.[1],
+    text.match(/\b(?:lodged with|returned to|submit(?:ted)? to)\s+(?:the\s+)?([A-Z][A-Za-z0-9&.'’ -]{3,80}(?:Pty Ltd|Limited|Ltd))/i)?.[1],
+    cover.split("\n").map((line) => line.trim()).find((line) => acceptablePrincipal(line)),
+  ];
+  if (subcontract) {
+    for (const signal of issuerSignals) {
+      if (!signal) continue;
+      const value = tidyPrincipal(clipPrincipal(signal));
+      if (acceptablePrincipal(value)) return value;
+    }
   }
   const defined = text.match(/\b(?:the\s+)?(?:Principal|Buyer|Client)\s+(?:means|is)\s+([A-Z][^\n.]{3,90})/i);
   if (defined?.[1]) {

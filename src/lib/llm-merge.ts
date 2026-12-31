@@ -248,7 +248,7 @@ export function classifyReturnable(
       !subsectionOnly(sentence) &&
       /\b(?:must|shall|is required|are required|mandatory)\b/i.test(sentence) &&
       /\b(?:submit|submitted|lodge|lodged|return|returned|include with|with the tender|must be submitted)\b/i.test(sentence) &&
-      !/\b(?:optional|alternative offer|alternative tender|may submit|may be submitted|if applicable|where applicable)\b/i.test(sentence),
+      !/\b(?:optional|alternative offer|alternative tender|may submit|may be submitted|if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes)\b/i.test(sentence),
   );
   if (unconditional) return "required";
   const optionalDocument = documentSentences.some(
@@ -261,7 +261,7 @@ export function classifyReturnable(
   const conditionalDocument = documentSentences.some(
     (sentence) =>
       !subsectionOnly(sentence) &&
-      /\b(?:if applicable|where applicable|if tendering|if the tenderer chooses)\b/i.test(sentence),
+      /\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes|if tendering|if the tenderer chooses)\b/i.test(sentence),
   );
   if (conditionalDocument) return "conditional";
   if (declared === "optional" || declared === "conditional") return declared;

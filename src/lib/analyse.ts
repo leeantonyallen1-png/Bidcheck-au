@@ -37,25 +37,33 @@ export async function analysePdfPack(options: {
 }): Promise<AnalysisReport> {
   const pages: PageText[] = [];
   const unreadDocuments: string[] = [];
-  for (const file of options.files) {
-    try {
-      const extracted = await extractPdfPages(file.bytes, file.fileName);
+  const extractedFiles = await Promise.all(
+    options.files.map(async (file) => {
       try {
-        pages.push(...(await ocrUnreadPages(file.bytes, extracted)));
+        const extracted = await extractPdfPages(file.bytes, file.fileName);
+        try {
+          return { pages: await ocrUnreadPages(file.bytes, extracted), error: null as string | null };
+        } catch (error) {
+          console.error("OCR unavailable", error instanceof Error ? error.message : "unknown error");
+          return {
+            pages: extracted.map((page) =>
+              pageHasUsableText(page) ? { ...page, readMethod: page.readMethod ?? "text" } : { ...page, readMethod: "unread" as const },
+            ),
+            error: null as string | null,
+          };
+        }
       } catch (error) {
-        console.error("OCR unavailable", error instanceof Error ? error.message : "unknown error");
-        pages.push(
-          ...extracted.map((page) =>
-            pageHasUsableText(page) ? { ...page, readMethod: page.readMethod ?? "text" } : { ...page, readMethod: "unread" as const },
-          ),
-        );
+        if (options.files.length === 1) throw error;
+        return {
+          pages: [] as PageText[],
+          error: error instanceof PdfExtractError ? `${file.fileName}: ${error.message}` : `${file.fileName}: could not be extracted`,
+        };
       }
-    } catch (error) {
-      if (options.files.length === 1) throw error;
-      unreadDocuments.push(
-        error instanceof PdfExtractError ? `${file.fileName}: ${error.message}` : `${file.fileName}: could not be extracted`,
-      );
-    }
+    }),
+  );
+  for (const file of extractedFiles) {
+    if (file.error) unreadDocuments.push(file.error);
+    pages.push(...file.pages);
   }
   if (!pages.length) {
     throw new PdfExtractError("None of the uploaded PDFs had extractable text.");

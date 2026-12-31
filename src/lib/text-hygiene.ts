@@ -6,6 +6,7 @@ export function sanitiseText(value: string): string {
   next = next.replace(/\b(Complete)\s+\1\b/gi, "$1");
   next = next.replace(/\bComplete\s+Completed\b/gi, "Complete");
   next = next.replace(/\bCompleted\s+Complete\b/gi, "Complete");
+  next = next.replace(/^(Complete|Submit|Acknowledge|Lodge|Attach|Provide|Return|Confirm|Obtain|Prepare|Diary|Price|Attend|Enter|Include)\s+(Complete|Submit|Acknowledge|Lodge|Attach|Provide|Return|Confirm|Obtain|Prepare|Diary|Price|Attend|Enter|Include|Completed)\b/i, "$2");
   next = next.replace(new RegExp(`\\b(${ZONES})(?:\\s*\\(\\s*detected\\s*\\))?\\s+\\1\\b`, "gi"), "$1");
   next = next.replace(new RegExp(`\\b(${ZONES})\\s*\\(\\s*detected\\s*\\)\\s*\\1\\b`, "gi"), "$1");
   next = next.replace(/(This is not a pass\.)(?:\s*This is not a pass\.)+/gi, "$1");

@@ -82,7 +82,14 @@ export function buildReport(options: {
         : matched?.findingClass === "hard_blocker"
           ? "required"
           : requiredStatus;
-    return { ...item, requiredStatus: status, required: status === "required" };
+    const ruledOut = profileRulesOut(profile, `${item.name} ${item.description ?? ""} ${item.citation?.excerpt ?? ""}`);
+    const nextStatus = ruledOut ? "conditional" : status;
+    return {
+      ...item,
+      requiredStatus: nextStatus,
+      required: nextStatus === "required",
+      description: ruledOut ? `N/A — the profile rules this condition out. ${item.description ?? ""}`.trim() : item.description,
+    };
   });
   const withAlternatives = compliance.map((item) => applyAlternativePath(item, profile));
   const scored = scoreTender(parsed, profile, withAlternatives, splitMissing.missing);
@@ -610,18 +617,21 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
-  if (req.waMention && !profile.waBased) {
-    items.push(
-      item({
-        id: "wabased",
-        requirement: "WA delivery capability",
-        category: "WA procurement",
-        findingClass: "desirable",
-        status: "check",
-        detail: "This looks like a Western Australian RFT. Confirm local supervision, mobilisation and any WA licence requirements.",
-        citation: null,
-      }),
-    );
+  if (req.waMention && !profile.waBased && parsed.jurisdiction === "WA") {
+    const citation = parsed.requirements.buyLocalCitation ?? parsed.requirements.regionalCitation;
+    if (citation?.excerpt) {
+      items.push(
+        item({
+          id: "wabased",
+          requirement: "WA delivery capability",
+          category: "WA procurement",
+          findingClass: "desirable",
+          status: "check",
+          detail: "The documents ask tenderers to address Western Australian delivery capability.",
+          citation,
+        }),
+      );
+    }
   }
 
   if (!aiCanonical) return items;
@@ -956,6 +966,7 @@ function scoreTender(
 
   const unresolvedMandatory = compliance
     .filter((row) => row.findingClass === "hard_blocker" && row.status !== "pass")
+    .filter((row) => row.coverageComparison !== "meets" && !/profile says current|profile meets|marked on your profile/i.test(row.detail))
     .filter((row) => !(row.kind === "site_attendance" && (profile.siteVisitAttended || profile.siteVisitStatus === "yes")))
     .filter((row) => !hardBlockers.some((blocker) => blocker.includes(row.requirement)))
     .slice(0, 3);
@@ -1136,6 +1147,13 @@ function applyAlternativePath(item: ComplianceItem, profile: CompanyProfile): Co
     alternativePath: "Profile satisfies another compliance path.",
     detail: `${item.detail} Alternative path not needed: the profile satisfies another accepted path.`,
   };
+}
+
+function profileRulesOut(profile: CompanyProfile, text: string): boolean {
+  const profileText = `${profile.capacity ?? ""} ${profile.otherCompetencies ?? ""} ${profile.experience ?? ""}`;
+  if (/subcontract/i.test(text) && /self[- ]perform|no subcontractors|does not subcontract/i.test(profileText)) return true;
+  if (/imported fill/i.test(text) && /no imported fill|does not use imported fill/i.test(profileText)) return true;
+  return false;
 }
 
 function requirementReasonName(value: string): string {
