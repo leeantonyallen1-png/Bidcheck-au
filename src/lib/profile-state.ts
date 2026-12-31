@@ -34,7 +34,7 @@ export function resolveActiveProfile(input: {
 
 export function profileSummaryLine(profile: CompanyProfile): string {
   const trade = profile.tradeType === "civil" ? "Civil" : profile.tradeType;
-  const location = profile.waBased ? "WA" : "Not WA";
+  const location = profile.waBasedStatus === "unknown" || profile.profileUnknown ? "Unknown" : profile.waBased ? "WA" : "Not WA";
   const pl =
     profile.publicLiability === "none"
       ? "No PL"

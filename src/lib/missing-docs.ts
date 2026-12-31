@@ -7,7 +7,7 @@ const REFERENCE_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "Volume 2", pattern: /\bVolume\s*(?:2|II|Two)\b[^.\n]{0,40}(?:issued separately|not bound|separate|attached)/gi },
   {
     label: "Attachment",
-    pattern: /\b(?:Attachment|Annexure|Appendix)\s+[A-Z0-9]\b(?:\s+[A-Z][A-Za-z]+){0,6}/gi,
+    pattern: /\b(?:Attachment|Annexure|Appendix)\s+(?:[A-Z]|\d{1,2})\b(?:\s+(?:and|of|the|[A-Z][A-Za-z]+)){0,6}/gi,
   },
   {
     label: "Drawing",
@@ -35,8 +35,10 @@ export function detectMissingDocuments(
       const addendum = match.match(/(\d+)/);
       const cleaned =
         item.label === "Addendum" && addendum ? `Addendum ${Number(addendum[1])}` : cleanDocumentName(match);
-      if (!cleaned || isCommonWord(cleaned) || boundInsidePack(cleaned, text, uploaded)) continue;
-      if (!references.some((existing) => existing.toLowerCase() === cleaned.toLowerCase())) references.push(cleaned);
+      const named = normaliseDocumentName(cleaned);
+      if (!named || isCommonWord(named) || boundInsidePack(named, text, uploaded)) continue;
+      const cleanedName = named;
+      if (!references.some((existing) => existing.toLowerCase() === cleanedName.toLowerCase())) references.push(cleanedName);
     }
   }
 
@@ -73,11 +75,11 @@ export function detectMissingDocuments(
 function boundInsidePack(reference: string, text: string, uploaded: string[]): boolean {
   const token = reference.toLowerCase().replace(/[^a-z0-9]+/g, "");
   if (uploaded.some((name) => name.replace(/[^a-z0-9]+/g, "").includes(token))) return true;
-  const shortRef = reference.match(/^(?:Attachment|Annexure|Appendix)\s+[A-Z0-9]\b/i)?.[0] ?? reference;
+  const shortRef = reference.match(/^(?:Attachment|Annexure|Appendix)\s+(?:[A-Z]|\d{1,2})\b/i)?.[0] ?? reference;
   const escaped = shortRef.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const bound = new RegExp(`(?:^|\\n)\\s*${escaped}\\b[^\\n]{0,40}(?:\\n|$)`, "i");
+  const bound = new RegExp(`(?:^|\\n)\\s*${escaped}\\b`, "i");
   const included = new RegExp(`${escaped}[^.]{0,40}(?:is bound|is included|forms part of|attached to this|contained in this)`, "i");
-  const absent = new RegExp(`${escaped}[^.]{0,80}(?:issued separately|not bound|not yet issued|to be issued|available on request|not attached)`, "i");
+  const absent = new RegExp(`${escaped}[^.]{0,80}(?:issued separately|not bound|not yet issued|not yet been issued|has not yet been issued|to be issued|available on request|not attached)`, "i");
   if (absent.test(text)) return false;
   return bound.test(text) || included.test(text);
 }
@@ -103,6 +105,18 @@ function dedupeReferences(references: string[]): string[] {
     const token = item.toLowerCase();
     return !cleaned.some((other, otherIndex) => otherIndex !== index && other.toLowerCase().includes(token) && other.length > item.length);
   });
+}
+
+function normaliseDocumentName(value: string): string {
+  const cleaned = cleanDocumentName(value).trim();
+  const id = cleaned.match(/^(Attachment|Annexure|Appendix)\s+([A-Z]|\d{1,2})\b(?:\s+(.+))?$/i);
+  if (!id) return cleaned;
+  const title = (id[3] ?? "")
+    .replace(/\b(?:and submit|submit it|mandatory|with its tender)\b.*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const safeTitle = title && !/^(?:and|or|the|mandatory)$/i.test(title) ? ` ${title}` : "";
+  return `${id[1][0].toUpperCase()}${id[1].slice(1).toLowerCase()} ${id[2].toUpperCase()}${safeTitle}`.trim();
 }
 
 export function cleanDocumentName(value: string): string {

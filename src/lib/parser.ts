@@ -256,8 +256,8 @@ function extractTitle(pages: PageText[], text: string): string {
     .map((line) => line.trim())
     .filter(Boolean);
 
-  const numberedTitle = text.match(/\bRFT\s+[A-Z0-9]+(?:-[A-Z0-9]+)+\s*:\s*([^\n]{4,120})/i);
-  if (numberedTitle?.[1]) return cleanTitle(numberedTitle[1]);
+  const numberedTitle = text.match(/\bRFT\s+[A-Z0-9]+(?:-[A-Z0-9]+)+\s*:\s*([^\n]{4,200})/i);
+  if (numberedTitle?.[1]) return clipTitle(cleanTitle(numberedTitle[1]));
 
   const invitation = cover.match(
     /(?:Invitation to (?:Tender|Quote)|Subcontract(?:or)? Invitation|Request for (?:Tender|Quotation|Proposal))\s*[:\-]\s*([^\n]{8,140})/i,
@@ -334,6 +334,13 @@ function cleanTitle(value: string): string {
     .trim();
 }
 
+function clipTitle(value: string): string {
+  if (value.length <= 140) return value;
+  const slice = value.slice(0, 140);
+  const space = slice.lastIndexOf(" ");
+  return (space > 48 ? slice.slice(0, space) : slice).trim();
+}
+
 function extractPrincipal(pages: PageText[], text: string): string {
   const cover = pages[0]?.text ?? "";
   const headers = pages
@@ -350,6 +357,11 @@ function extractPrincipal(pages: PageText[], text: string): string {
     const value = tidyPrincipal(headContractor[1]);
     if (!PLACEHOLDER_PRINCIPAL.test(value)) return value;
   }
+
+  const titled = `${cover}\n${headers}`.match(
+    /\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,4}\s+(?:Pty Ltd|Limited|Ltd|Corporation|Authority|Shire|Council|Commission))\b/,
+  );
+  if (titled?.[1] && !PLACEHOLDER_PRINCIPAL.test(titled[1])) return tidyPrincipal(titled[1]);
 
   const namedCouncil = `${cover}\n${headers}`.match(/\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3}\s+(?:Regional Council|Shire Council|City Council))\b/);
   if (namedCouncil?.[1]) return tidyPrincipal(namedCouncil[1]);
@@ -419,6 +431,8 @@ function tidyPrincipal(value: string): string {
     .replace(/\b([A-Za-z]+)\b/g, (word) =>
       /^(of|and|the)$/i.test(word) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
     )
+    .replace(/^(?:the|subcontract tenderers?|head contractor|inviting contractor)\s+/i, "")
+    .replace(/^(?:the|subcontract tenderers?|head contractor)\s+/i, "")
     .trim();
 }
 
@@ -470,8 +484,8 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
   items.push({
     id: "closing",
     label: "Tender closing",
-    value: closing
-      ? tidyDateValue(bindDateToLabel(closing.excerpt, /tenders?\s+close|closing|deadline|submission/i))
+    value: closingChoice?.display && parseAuDate(closingChoice.display)
+      ? tidyDateValue(closingChoice.display)
       : "Closing date not clearly extracted — check the RFT cover and lodgement clause.",
     timezone: dateTimezone(closing?.excerpt, timezone),
     mandatory: true,
@@ -506,14 +520,16 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
         : mandatory
           ? "Mandatory briefing / site visit"
           : "Briefing / site visit",
-      value: applyCalendarCorrection(tidyDateValue(bindDateToLabel(briefing.excerpt, /briefing|site (?:visit|inspection|meeting)/i))),
+      value: applyCalendarCorrection(tidyDateValue(briefingChoice?.display ?? bindDateToLabel(briefing.excerpt, /briefing|site (?:visit|inspection|meeting)/i))),
       timezone: dateTimezone(briefing.excerpt, timezone),
       mandatory,
       citation: briefing,
       calendarNote: calendarNoteFor(briefing.excerpt),
-      supersededValue: briefingChoice?.superseded?.excerpt
-        ? applyCalendarCorrection(tidyDateValue(briefingChoice.superseded.excerpt))
-        : null,
+      supersededValue: briefingChoice?.supersededValues?.length
+        ? briefingChoice.supersededValues.join("; ")
+        : briefingChoice?.superseded?.excerpt
+          ? applyCalendarCorrection(tidyDateValue(briefingChoice.superseded.excerpt))
+          : null,
       supersededCitation: briefingChoice?.superseded ?? null,
       supersededBy: briefingChoice?.supersededBy ?? null,
       verificationWarning: briefingChoice?.conflict
@@ -536,6 +552,8 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     /questions close[^.\n]{0,90}/i,
     /(?:question|clarification|quer(?:y|ies)) deadline[^.\n]{0,100}/i,
     /(?:questions|queries|clarifications) (?:deadline )?(?:is|are) (?:extended|revised|amended)[^.\n]{0,100}/i,
+    /(?:questions|queries|clarifications|RFIs?) (?:must be|are to be|close|due)[^.\n]{0,100}/i,
+    /last (?:day|date) for (?:questions|queries|clarifications)[^.\n]{0,80}/i,
   ];
   const questionsChoice = controllingDateCitation(pages, questionPatterns);
   const questions = questionsChoice?.citation ?? findCitation(pages, questionPatterns);
@@ -543,14 +561,16 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     items.push({
       id: "questions",
       label: "Q&A / clarification deadline",
-      value: applyCalendarCorrection(tidyDateValue(bindDateToLabel(questions.excerpt, /question|quer(?:y|ies)|clarification|RFI/i))),
+      value: applyCalendarCorrection(tidyDateValue(questionsChoice?.display ?? bindDateToLabel(questions.excerpt, /question|quer(?:y|ies)|clarification|RFI/i))),
       timezone: dateTimezone(questions.excerpt, timezone),
       mandatory: false,
       citation: questions,
       calendarNote: calendarNoteFor(questions.excerpt),
-      supersededValue: questionsChoice?.superseded?.excerpt
-        ? applyCalendarCorrection(tidyDateValue(questionsChoice.superseded.excerpt))
-        : null,
+      supersededValue: questionsChoice?.supersededValues?.length
+        ? questionsChoice.supersededValues.join("; ")
+        : questionsChoice?.superseded?.excerpt && parseAuDate(questionsChoice.superseded.excerpt)
+          ? applyCalendarCorrection(tidyDateValue(questionsChoice.superseded.excerpt))
+          : null,
       supersededCitation: questionsChoice?.superseded ?? null,
       supersededBy: questionsChoice?.supersededBy ?? null,
       verificationWarning: questionsChoice?.conflict
@@ -559,19 +579,18 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     });
   }
 
-  const term = findBestDateCitation(pages, [
+  const term = findCitation(pages, [
     /contract term[:\s][^.\n]{0,140}/i,
-    /Date for Practical Completion[:\s][^.\n]{0,80}/i,
-    /period for Practical Completion[:\s][^.\n]{0,80}/i,
-    /completed on or before[^.\n]{0,60}/i,
-    /Defects Liability Period[:\s][^.\n]{0,80}/i,
     /period of (?:the )?contract is[^.\n]{0,120}/i,
+    /(?:initial )?term of\s+\d+\s+(?:months?|years?|weeks?)[^.\n]{0,40}/i,
+    /contract period[:\s][^.\n]{0,80}/i,
   ]);
   if (term) {
+    const duration = term.excerpt.match(/\b\d+\s*(?:months?|years?|weeks?|days?)\b/i)?.[0];
     items.push({
       id: "term",
       label: "Contract term",
-      value: applyCalendarCorrection(tidyDateValue(term.excerpt)),
+      value: duration ? tidyDateValue(term.excerpt) : applyCalendarCorrection(tidyDateValue(term.excerpt)),
       timezone: null,
       mandatory: false,
       citation: term,
@@ -591,15 +610,17 @@ function controllingDateCitation(
   supersededBy: string | null;
   supersededValues: string[] | null;
   conflict: boolean;
+  display: string;
 } | null {
   const ranked = [...pages].sort((a, b) => pageRank(b) - pageRank(a));
   const hits = patterns.flatMap((pattern) => findAllCitations(ranked, pattern, { skipToc: false }));
   const dated = hits
     .map((hit) => ({ hit, citation: citationFromHit(hit) }))
-    .filter((item) => parseAuDate(item.citation.excerpt) || parseAuDate(item.hit.pageText.slice(item.hit.index, item.hit.index + 220)));
+    .map((item) => ({ ...item, resolved: resolveEventDate(item.citation.excerpt, item.hit.pageText, item.hit.index) }))
+    .filter((item) => item.resolved);
   if (!dated.length) {
     const fallback = findBestDateCitation(pages, patterns);
-    return fallback ? { citation: fallback, superseded: null, supersededBy: null, supersededValues: null, conflict: false } : null;
+    return fallback ? { citation: fallback, superseded: null, supersededBy: null, supersededValues: null, conflict: false, display: formatEventDate(fallback.excerpt) ?? fallback.excerpt } : null;
   }
   dated.sort((a, b) => {
     const rankDelta =
@@ -607,20 +628,20 @@ function controllingDateCitation(
     if (rankDelta) return rankDelta;
     return 0;
   });
-  const winner = dated[0];
+  const winner = dated.find((item) => !item.resolved?.unchanged) ?? dated[0];
   const winnerRank = addendumNumber(winner.citation.fileName, winner.hit.pageText);
-  const winnerDate = parseAuDate(winner.citation.excerpt)?.getTime() ?? null;
+  const winnerKey = winner.resolved?.key ?? "";
   const olderItems = dated.filter((item) => {
     const rank = addendumNumber(item.citation.fileName, item.hit.pageText);
-    const itemDate = parseAuDate(item.citation.excerpt)?.getTime() ?? null;
-    const timeDiffers = clockKey(item.citation.excerpt) !== clockKey(winner.citation.excerpt);
-    return rank < winnerRank && itemDate !== null && (itemDate !== winnerDate || timeDiffers);
+    if (rank >= winnerRank || !item.resolved) return false;
+    if (winner.resolved?.unchanged) return false;
+    return item.resolved.key !== winnerKey;
   });
+  const amendmentFrom = winner.resolved?.supersededDisplay ?? null;
   const supersededValues = [
     ...new Set(
-      olderItems
-        .map((item) => tidyDateValue(item.citation.excerpt))
-        .filter((value) => value && parseAuDate(value)),
+      [amendmentFrom, ...olderItems.map((item) => item.resolved?.display ?? "")]
+        .filter((value): value is string => Boolean(value && parseAuDate(value) && value !== winner.resolved?.display)),
     ),
   ];
   const baseDates = new Set(
@@ -629,19 +650,68 @@ function controllingDateCitation(
       .map((item) => parseAuDate(item.citation.excerpt)?.getTime())
       .filter((value): value is number => value != null),
   );
+  const citation = winner.citation;
   return {
-    citation: winner.citation,
-    superseded: olderItems[0]?.citation ?? null,
-    supersededBy: olderItems.length && winnerRank > 0 ? `Addendum ${winnerRank}` : null,
+    citation,
+    superseded: olderItems[0]?.citation ?? (amendmentFrom ? winner.citation : null),
+    supersededBy: (olderItems.length || amendmentFrom) && winnerRank > 0 ? `Addendum ${winnerRank}` : null,
     supersededValues: supersededValues.length ? supersededValues : null,
     conflict: winnerRank === 0 && baseDates.size > 1,
+    display: winner.resolved?.display ?? winner.citation.excerpt,
   };
 }
 
+type ResolvedDate = {
+  display: string;
+  key: string;
+  unchanged: boolean;
+  supersededDisplay: string | null;
+};
+
+function resolveEventDate(excerpt: string, pageText: string, index: number): ResolvedDate | null {
+  const window = eventSlice(pageText.slice(index, index + 360).replace(/\s+/g, " ") || excerpt);
+  const unchanged = /\b(?:unchanged|remains(?: the same)?|no change|not changed|stays the same)\b/i.test(window);
+  const amendment = window.match(/\bfrom\s+(.{6,70}?)\s+to\s+(.{6,80})/i);
+  const currentSource = amendment?.[2] && parseAuDate(amendment[2]) ? amendment[2] : window;
+  const display = formatEventDate(currentSource) ?? formatEventDate(window);
+  if (!display) return null;
+  const supersededDisplay = amendment?.[1] ? formatEventDate(amendment[1]) ?? amendment[1].trim() : null;
+  return {
+    display,
+    key: `${parseAuDate(display)?.getTime() ?? ""}|${clockKey(display)}`,
+    unchanged,
+    supersededDisplay: unchanged ? null : supersededDisplay,
+  };
+}
+
+function eventSlice(value: string): string {
+  const labels = [
+    /tenders?\s+close|closing time|closing date|tender closing/i,
+    /questions?|queries|clarifications?|RFI/i,
+    /briefing|site inspection|site visit/i,
+  ];
+  const start = labels.map((label) => value.search(label)).filter((index) => index >= 0).sort((a, b) => a - b)[0] ?? 0;
+  const tail = value.slice(start);
+  const next = tail.slice(12).search(/\b(?:issue date|questions? close|tenders? close|site inspection|site visit|briefing)\b/i);
+  return (next >= 0 ? tail.slice(0, next + 12) : tail).trim();
+}
+
+function formatEventDate(value: string): string | null {
+  const parsed = parseAuDate(value);
+  if (!parsed) return null;
+  const dateText = value.match(
+    /\b(?:(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+)?\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
+  )?.[0];
+  const time = value.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i)?.[0];
+  const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[0];
+  return [time, zone, dateText].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
+
 function citationFromHit(hit: Citation & { index: number; pageText: string }): Citation {
+  const window = dateWindow(hit.pageText, hit.index);
   const sentence = sentenceAt(hit.pageText, hit.index);
-  const excerpt = sentence || hit.excerpt;
-  const clauseInExcerpt = excerpt.match(/Clause\s+\d+(?:\.\d+)?/i)?.[0] ?? null;
+  const excerpt = parseAuDate(sentence) ? sentence : window || sentence || hit.excerpt;
+  const clauseInExcerpt = excerpt.match(/(?:Clause|AD)\s*\d+(?:\.\d+)?/i)?.[0] ?? null;
   const clause = hit.clause && excerpt.toLowerCase().includes(hit.clause.toLowerCase()) ? hit.clause : clauseInExcerpt;
   return {
     page: hit.page,
@@ -651,12 +721,17 @@ function citationFromHit(hit: Citation & { index: number; pageText: string }): C
   };
 }
 
+function dateWindow(text: string, index: number): string {
+  const slice = text.slice(index, Math.min(text.length, index + 280)).replace(/\s+/g, " ").trim();
+  return slice;
+}
+
 function sentenceAt(text: string, index: number): string {
   const before = text.slice(0, index);
   const startBreak = Math.max(before.lastIndexOf(". "), before.lastIndexOf(".\n"), before.lastIndexOf("\n\n"));
   const start = startBreak >= 0 ? startBreak + 1 : 0;
   const rest = text.slice(index);
-  const endRel = rest.search(/[.!?](?:\s|$)/);
+  const endRel = rest.search(/\.(?!\d)(?:\s|$)|[!?](?:\s|$)/);
   const slice = text.slice(start, endRel >= 0 ? index + endRel + 1 : Math.min(text.length, index + 220));
   return slice.replace(/\s+/g, " ").trim();
 }
@@ -824,7 +899,7 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     plantEquipment: Boolean(plantCitation) && !isOptionalRequirement(controllingSentence(ranked, /plant and equipment/i)),
     plantEquipmentCitation: plantCitation,
     contractWorks: Boolean(contractWorksCitation),
-    contractWorksByHeadContractor: /maintained by the (?:Head Contractor|Principal)/i.test(
+    contractWorksByHeadContractor: /maintained by the (?:Head Contractor|Principal)|not required to arrange|tenderers? are not required|principal (?:will|shall) (?:arrange|maintain|effect)/i.test(
       `${contractWorksCitation?.excerpt ?? ""} ${controllingSentence(ranked, /contract works/i) ?? ""}`,
     ),
     contractWorksCitation,
@@ -981,9 +1056,8 @@ function mergeObligationSchedules(schedules: ScheduleItem[], obligations: Extrac
   for (const item of obligations) {
     if (item.findingClass !== "hard_blocker") continue;
     if (next.some((schedule) => schedule.name.toLowerCase().includes(item.requirement.toLowerCase().slice(0, 18)))) continue;
-    if (!/form of tender|schedule of rates|pricing|statutory declaration|undertaking|safety|WHS|subcontractor|addenda/i.test(`${item.requirement} ${item.detail}`)) {
-      continue;
-    }
+    if (!/\b(?:must|shall)\b.{0,40}\b(?:submit|provide|lodge|include|return)\b/i.test(item.detail)) continue;
+    if (item.requirement.length > 70 || /\b(?:must|shall|tenderer)\b/i.test(item.requirement)) continue;
     next.push({
       id: `sch-ob-${next.length + 1}`,
       name: item.requirement,
@@ -1059,6 +1133,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
       while ((match = bareRows.exec(page.text))) {
         const name = match[1].replace(/\s+/g, " ").trim();
         if (/site rules|special conditions|performance|questionnaire item/i.test(name)) continue;
+        if (/\b(?:must|shall|will|should|tenderer|respondent)\b/i.test(name) || name.split(" ").length > 8) continue;
         add(name, page.page, match[0].trim(), !/optional|if applicable/i.test(name), page.fileName);
       }
     }

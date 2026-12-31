@@ -91,6 +91,7 @@ Do not tell the estimator to attend a site visit if the profile says the visit w
 Do not ask a clarification that an uploaded addendum already answered.
 Do not claim a document is missing merely because some pages were not analysed. If documents could not be extracted, omit that claim from the summary.
 Do not invent dates, insurance limits, or licences that are not in the text.
+If EFFECTIVE DATES includes a tender closing date, state that date. Do not say the revised closing date is not stated when it appears in EFFECTIVE DATES or the excerpts.
 End every sentence cleanly. Do not cut a word in half.
 EFFECTIVE DATES:
 ${effectiveDates || "None extracted."}
@@ -117,6 +118,9 @@ export function buildAnalysisContext(pages: PageText[]): string {
   };
 
   for (const page of pages.slice(0, 6)) addPage(page);
+  for (const page of pages) {
+    if (/addendum/i.test(`${page.fileName ?? ""}\n${page.text.slice(0, 200)}`)) addPage(page);
+  }
 
   const sectionPatterns = [
     /conditions of (?:tendering|contract)/i,

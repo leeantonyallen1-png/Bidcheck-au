@@ -5,6 +5,7 @@ export type TradeType =
   | "plumbing"
   | "building"
   | "engineering"
+  | "labour"
   | "other";
 
 export type InsuranceLevel = "none" | "10m" | "20m" | "50m" | "unknown";
@@ -54,6 +55,7 @@ export type CompanyProfile = {
   operatingJurisdictions?: string;
   licenceJurisdiction?: string;
   performanceSecurityCapacity?: string;
+  otherCompetencies?: string;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";

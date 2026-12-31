@@ -7,7 +7,7 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/q-qa-pack.test.ts tests/priority3.test.ts tests/profile-precedence.test.ts tests/anthropic-sonnet.test.ts tests/analytics.test.ts tests/challenge-packs.test.ts tests/decision-exports.test.ts tests/repeat-use.test.ts tests/ops-metrics.test.ts tests/qa-followup.test.ts tests/paid-path-accuracy.test.ts tests/funnel-instrumentation.test.ts tests/blind-recall.test.ts tests/v3-accuracy.test.ts"
+    "test": "tsx --test tests/q-qa-pack.test.ts tests/priority3.test.ts tests/profile-precedence.test.ts tests/anthropic-sonnet.test.ts tests/analytics.test.ts tests/challenge-packs.test.ts tests/decision-exports.test.ts tests/repeat-use.test.ts tests/ops-metrics.test.ts tests/qa-followup.test.ts tests/paid-path-accuracy.test.ts tests/funnel-instrumentation.test.ts tests/blind-recall.test.ts tests/v3-accuracy.test.ts tests/date-regression.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

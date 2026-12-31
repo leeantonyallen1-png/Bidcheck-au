@@ -25,10 +25,15 @@ export function extractEvaluationCriteria(pages: PageText[]): EvaluationCriterio
     const rank = addendumRank(page.fileName, page.text);
     const lines = page.text.split("\n").map((line) => line.trim()).filter(Boolean);
     for (const line of lines) {
+      const next = lines[lines.indexOf(line) + 1] ?? "";
       const match =
         line.match(/^(.{3,70}?)\s*(?:[-–—:|]\s*|\s{2,})(\d{1,3})\s*%/) ??
         line.match(/\b([A-Za-z][A-Za-z0-9 /&'-]{2,50})\s+(?:weighting|weighted)\s+(?:of\s+|to\s+|is\s+)?(\d{1,3})\s*%/i) ??
-        line.match(/\bweighting for ([A-Za-z][A-Za-z0-9 /&'-]{2,40}) is (?:amended to |changed to )?(\d{1,3})\s*%/i);
+        line.match(/\bweighting for ([A-Za-z][A-Za-z0-9 /&'-]{2,40}) is (?:amended to |changed to )?(\d{1,3})\s*%/i) ??
+        line.match(/\b([A-Za-z][A-Za-z0-9 /&'-]{1,30}?)\s+weighting is (?:amended|changed|revised) to (\d{1,3})\s*%/i) ??
+        line.match(/^([A-Za-z][A-Za-z0-9 /&'-]{2,50})\s+(\d{1,3})\s*%$/) ??
+        (/^\d{1,3}\s*%$/.test(next) ? line.match(/^([A-Za-z][A-Za-z0-9 /&'-]{2,50})$/) && [line, line, next.replace(/\D/g, "")] : null) ??
+        line.match(/\b([A-Za-z][A-Za-z0-9 /&'-]{2,40})\s+(?:weighting\s+)?(?:is\s+)?(?:amended|changed|revised)\s+to\s+(\d{1,3})\s*%/i);
       if (!match) continue;
       if (/gst|retention|liquidated|insurance|million/i.test(line)) continue;
       const criterion = match[1].replace(/\s+/g, " ").trim();

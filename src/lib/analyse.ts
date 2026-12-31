@@ -82,7 +82,7 @@ export async function analysePdfPack(options: {
     pageCount: pages.length,
     source: options.source,
     engine: llm ? "hybrid" : "deterministic",
-    llmSummary: llm?.summary,
+    llmSummary: llm?.summary ? correctClosingSummary(llm.summary, parsed.dates) : llm?.summary,
     briefing: llm,
     missingDocuments,
     unreadDocuments,
@@ -127,7 +127,7 @@ export async function analyseSample(profile?: Partial<CompanyProfile>): Promise<
 
 export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial<CompanyProfile> {
   if (!input || typeof input !== "object") return {};
-  const trades = new Set(["civil", "electrical", "earthmoving", "plumbing", "building", "engineering", "other"]);
+  const trades = new Set(["civil", "electrical", "earthmoving", "plumbing", "building", "engineering", "labour", "other"]);
   const liability = new Set(["none", "10m", "20m", "50m", "unknown"]);
   const piLevels = new Set(["none", "2m", "5m", "10m", "unknown"]);
   const tri = new Set(["yes", "no", "unknown"]);
@@ -181,6 +181,7 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
   if (typeof input.operatingJurisdictions === "string") next.operatingJurisdictions = input.operatingJurisdictions.slice(0, 80);
   if (typeof input.licenceJurisdiction === "string") next.licenceJurisdiction = input.licenceJurisdiction.slice(0, 40);
   if (typeof input.performanceSecurityCapacity === "string") next.performanceSecurityCapacity = input.performanceSecurityCapacity.slice(0, 80);
+  if (typeof input.otherCompetencies === "string") next.otherCompetencies = input.otherCompetencies.slice(0, 240);
   for (const key of ["plExpiry", "piExpiry", "wcExpiry", "electricalLicenceExpiry"] as const) {
     if (typeof input[key] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input[key] as string)) next[key] = input[key];
   }
@@ -210,6 +211,13 @@ function applyUnknownBooleans(profile: Partial<CompanyProfile>): void {
   ) {
     profile.profileUnknown = profile.profileUnknown ?? false;
   }
+}
+
+function correctClosingSummary(summary: string, dates: Array<{ id: string; value: string }>): string {
+  const closing = dates.find((item) => item.id === "closing")?.value ?? "";
+  if (!/\d{1,2}\s+\w+\s+20\d{2}/.test(closing)) return summary;
+  if (!/revised closing|closing date.{0,48}not (?:stated|specified|extracted|clear)/i.test(summary)) return summary;
+  return `${summary.replace(/[^.?!]*(?:revised closing|closing date)[^.?!]*not (?:stated|specified|extracted|clear)[^.?!]*[.?!]/gi, "").trim()} The controlling closing is ${closing}.`.trim();
 }
 
 function applyExpiries(profile: Partial<CompanyProfile>): void {

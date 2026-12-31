@@ -43,6 +43,7 @@ const TRADES: { id: TradeType; label: string }[] = [
   { id: "plumbing", label: "Plumbing" },
   { id: "building", label: "Building" },
   { id: "engineering", label: "Engineering" },
+  { id: "labour", label: "Labour hire / workforce services" },
 ];
 
 const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
@@ -479,6 +480,10 @@ export function HomeApp() {
                     <input value={profile.performanceSecurityCapacity ?? ""} onChange={(event) => update("performanceSecurityCapacity", event.target.value)} />
                   </label>
                   <label>
+                    Other competencies / licences
+                    <input value={profile.otherCompetencies ?? ""} onChange={(event) => update("otherCompetencies", event.target.value)} />
+                  </label>
+                  <label>
                     Company name
                     <input
                       value={profile.companyName ?? ""}
@@ -821,7 +826,7 @@ function TriSelect({
 
 function profileSummary(profile: CompanyProfile): string {
   const trade = TRADES.find((item) => item.id === profile.tradeType)?.label ?? "Trade";
-  const location = profile.waBased ? "WA" : "Not WA";
+  const location = profile.waBasedStatus === "unknown" || profile.profileUnknown ? "Unknown" : profile.waBased ? "WA" : "Not WA";
   const pl =
     profile.publicLiability === "unknown"
       ? "PL unknown"

@@ -99,15 +99,18 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   const items: ComplianceItem[] = [];
 
   if (req.abn) {
+    const entered = (profile.abn ?? "").replace(/\s+/g, "");
+    const abnEntered = /^\d{11}$/.test(entered);
     items.push(
       item({
         id: "abn",
         requirement: "ABN / ACN provided",
         category: "Identity",
         findingClass: "hard_blocker",
-        status: "check",
-        detail:
-          "The RFT requires a current ABN (and ACN if a company). Attach the Respondent Information schedule showing the legal name, ABN and ACN. BidCheck cannot verify the register from the profile alone.",
+        status: abnEntered ? "pass" : "check",
+        detail: abnEntered
+          ? `ABN ${entered} is recorded on the profile (self-reported). Attach the Respondent Information schedule showing the legal name and ABN.`
+          : "The RFT requires a current ABN (and ACN if a company). Attach the Respondent Information schedule showing the legal name, ABN and ACN. BidCheck cannot verify the register from the profile alone.",
         citation: req.abnCitation,
       }),
     );
@@ -435,7 +438,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
-  if (req.contractWorks && !req.contractWorksByHeadContractor && !/held by the principal|if held|not required of the tenderer/i.test(req.contractWorksCitation?.excerpt ?? "")) {
+  if (req.contractWorks && !req.contractWorksByHeadContractor && !/held by the principal|if held|not required of the tenderer|not required to arrange/i.test(req.contractWorksCitation?.excerpt ?? "")) {
     items.push(
       item({
         id: "contract-works",
