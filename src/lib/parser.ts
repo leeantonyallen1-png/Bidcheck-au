@@ -260,7 +260,9 @@ export function detectJurisdiction(text: string): string | null {
   const scoped = [
     text.match(/\bgoverning law\b[^.\n]{0,100}/i)?.[0],
     text.match(/\b(?:site(?: address)?|works(?: location)?|location of (?:the )?works)\b[^.\n]{0,100}/i)?.[0],
-    text.match(/\b(?:principal|issued by|client)\b[^.\n]{0,100}/i)?.[0],
+    text.match(/\b(?:principal|issued by|client|buyer address|address)\b[^.\n]{0,100}/i)?.[0],
+    text.match(/\b(?:Act|legislation)\b[^.\n]{0,80}/i)?.[0],
+    text.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/)?.[0],
   ].filter((value): value is string => Boolean(value));
   for (const source of scoped) {
     const cue = detectStateCue(source);
@@ -380,6 +382,12 @@ function extractPrincipal(pages: PageText[], text: string): string {
     .slice(0, 8)
     .map((page) => page.text.split("\n").slice(0, 6).join("\n"))
     .join("\n");
+  const subcontract = /invitation to quote|subcontract/i.test(`${cover}\n${text.slice(0, 1500)}`);
+  const inviting = text.match(/(?:^|\n)\s*(?:Head Contractor|Inviting Contractor)\s*[:\-]\s*([^\n]{3,90})/i);
+  if (subcontract && inviting?.[1]) {
+    const value = tidyPrincipal(inviting[1]);
+    if (acceptablePrincipal(value)) return value;
+  }
   const defined = text.match(/\b(?:the\s+)?(?:Principal|Buyer|Client)\s+(?:means|is)\s+([A-Z][^\n.]{3,90})/i);
   if (defined?.[1]) {
     const value = tidyPrincipal(clipPrincipal(defined[1]));

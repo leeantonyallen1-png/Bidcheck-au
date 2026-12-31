@@ -1,6 +1,6 @@
 "use client";
 
-import { buildActionRegister, registerPlainText } from "@/lib/handoff-register";
+import { buildActionRegister, buildInformationItems, registerPlainText } from "@/lib/handoff-register";
 import type { AnalysisReport } from "@/lib/types";
 
 export function ActionRegisterPanel({
@@ -11,6 +11,7 @@ export function ActionRegisterPanel({
   onCopy?: () => void;
 }) {
   const rows = buildActionRegister(report);
+  const information = buildInformationItems(report);
   return (
     <section className="card action-register" id="register">
       <div className="section-head">
@@ -64,6 +65,20 @@ export function ActionRegisterPanel({
           </tbody>
         </table>
       </div>
+      {information.length ? (
+        <details>
+          <summary>For information</summary>
+          <ul className="icon-list">
+            {information.map((item) => (
+              <li key={item.id}>
+                <span>
+                  {item.category}: {item.requirement}. {item.detail}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <pre className="register-plain" hidden>
         {registerPlainText(report)}
       </pre>

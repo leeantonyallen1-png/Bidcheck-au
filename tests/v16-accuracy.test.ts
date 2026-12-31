@@ -100,7 +100,7 @@ describe("v16 live regression classes", () => {
     }
     const matrix = prioritisedMatrixRows(report);
     for (const row of matrix.slice(1)) {
-      if (/public liability|workers compensation|motor vehicle/i.test(row[2] ?? "")) assert.doesNotMatch(row[4] ?? "", note);
+      if (/public liability|workers compensation|motor vehicle/i.test(`${row[0] ?? ""} ${row[2] ?? ""}`)) assert.doesNotMatch(row.join(" "), note);
     }
     const csv = complianceCsv(report);
     for (const line of csv.split("\n")) {

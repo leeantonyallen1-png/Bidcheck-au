@@ -157,7 +157,7 @@ describe("Blind-scoring recall classes", () => {
     const matrix = prioritisedMatrixRows(report).slice(1);
     const findings = [...brief.mandatory, ...brief.preAward, ...brief.missing, ...brief.commercial, ...brief.evaluation];
     for (const finding of findings) {
-      const row = matrix.find((item) => item[2] === finding.title);
+      const row = matrix.find((item) => item[0] === finding.title || item[2] === finding.title);
       assert.ok(row, `${finding.title} missing from the matrix`);
       if (finding.evidence === "verified") assert.ok(finding.citation, `${finding.title} was uncited`);
     }
