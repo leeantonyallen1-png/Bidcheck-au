@@ -104,6 +104,10 @@ export type ScheduleItem = {
   name: string;
   required: boolean;
   citation: Citation | null;
+  description?: string;
+  requiredStatus?: "required" | "conditional" | "optional";
+  stage?: "submission" | "pre_award" | "post_award" | "commercial";
+  lineItems?: string[];
 };
 
 export type RedFlag = {
@@ -126,6 +130,7 @@ export type MissingDocumentWarning = {
   detail: string;
   references: string[];
   citation?: Citation | null;
+  items?: Array<{ text: string; citation: Citation | null }>;
 };
 
 export type EvaluationCriterion = {
@@ -179,6 +184,11 @@ export type AnalysisReport = {
   assessmentDate?: string;
   jurisdiction?: string | null;
   tenderPortal?: string | null;
+  contractForm?: string | null;
+  issuingOrganisation?: string | null;
+  headContractPrincipal?: string | null;
+  secondaryChecks?: Array<{ id: string; requirement: string; detail: string; citation: Citation | null }>;
+  analysisLabel?: string;
   disclaimer: string;
 };
 

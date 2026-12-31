@@ -520,7 +520,7 @@ export function ReportApp({
             <span className="nums">
               {report.pageCount} {report.pageCount === 1 ? "page" : "pages"}
             </span>
-            <span>{report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA procurement parser"}</span>
+            <span>{report.analysisLabel ?? (report.analysisMode === "ai" ? "AI extraction, quotes verified" : "AU/WA procurement parser")}</span>
           </p>
           <p>{report.summary}</p>
         </div>
@@ -570,6 +570,7 @@ export function ReportApp({
               <span><i className="dot pass" />{tally.pass} Pass</span>
               <span><i className="dot check" />{tally.check} Check</span>
               <span><i className="dot missing" />{tally.missing} Missing</span>
+              <span>{tally.missingDocuments} missing documents</span>
             </div>
           )}
         </article>

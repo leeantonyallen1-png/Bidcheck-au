@@ -1,11 +1,16 @@
 import { anthropicModel, buildAnthropicRequest, estimateAnthropicCost, extractAnthropicText, llmConfigured, stripJsonFences } from "./llm";
 import type { PageText } from "./types";
 
+export type ItemStage = "submission" | "pre_award" | "post_award" | "commercial";
+
 export type CitedItem = {
   text: string;
   quote: string;
   file: string;
   page: number;
+  clause?: string | null;
+  stage?: ItemStage;
+  required?: boolean;
 };
 
 export type CitedDate = {
@@ -15,10 +20,46 @@ export type CitedDate = {
   quote: string;
   file: string;
   page: number;
+  clause?: string | null;
+  mandatory?: boolean;
+  timezone?: string | null;
+  time?: string | null;
+};
+
+export type CitedReturnable = CitedItem & {
+  name: string;
+  description: string;
+  requiredStatus: "required" | "conditional" | "optional";
+};
+
+export type CitedRisk = CitedItem & {
+  title: string;
+  severity: "high" | "medium" | "low";
+  action: string;
+};
+
+export type CitedMetadata = {
+  value: string;
+  quote: string;
+  file: string;
+  page: number;
+  clause?: string | null;
 };
 
 export type StructuredExtraction = {
   principal: string;
+  tenderTitle: string;
+  reference: string;
+  issuingOrganisation: string;
+  headContractPrincipal: string;
+  contractForm: string;
+  metadata: {
+    tenderTitle: CitedMetadata | null;
+    reference: CitedMetadata | null;
+    issuingOrganisation: CitedMetadata | null;
+    headContractPrincipal: CitedMetadata | null;
+    contractForm: CitedMetadata | null;
+  };
   mandatorySubmission: CitedItem[];
   preAward: CitedItem[];
   postAward: CitedItem[];
@@ -30,9 +71,10 @@ export type StructuredExtraction = {
     validity: CitedDate | null;
     contractTerm: CitedDate | null;
   };
+  otherDates: Array<CitedDate & { type: string; label: string }>;
   evaluation: Array<CitedItem & { criterion: string; effective: string; superseded: string | null; changedBy: string | null }>;
-  commercialRisks: CitedItem[];
-  returnables: CitedItem[];
+  commercialRisks: CitedRisk[];
+  returnables: CitedReturnable[];
 };
 
 export type ExtractionUsage = {
@@ -151,15 +193,27 @@ async function runSection(section: ExtractionSection, dossier: string): Promise<
 
 function sectionPrompt(section: ExtractionSection, dossier: string): string {
   const schemas: Record<ExtractionSection, string> = {
-    submission: `{"mandatorySubmission":[{"text":"","quote":"","file":"","page":1}],"returnables":[{"text":"","quote":"","file":"","page":1}]}`,
-    conditions: `{"preAward":[{"text":"","quote":"","file":"","page":1}],"postAward":[{"text":"","quote":"","file":"","page":1}],"missingDocuments":[{"text":"","quote":"","file":"","page":1}]}`,
-    dates: `{"principal":"","dates":{"closing":{"effective":"","superseded":[],"changedBy":null,"quote":"","file":"","page":1},"questions":null,"siteVisit":null,"validity":null,"contractTerm":null},"evaluation":[{"criterion":"","effective":"","superseded":null,"changedBy":null,"text":"","quote":"","file":"","page":1}]}`,
-    commercial: `{"commercialRisks":[{"text":"","quote":"","file":"","page":1}]}`,
+    submission: `{"mandatorySubmission":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":true}],"returnables":[{"name":"","description":"","text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":"required"}]}`,
+    conditions: `{"preAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"pre_award","required":true}],"postAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"post_award","required":true}],"missingDocuments":[{"text":"","quote":"","file":"","page":1,"clause":""}]}`,
+    dates: `{"tenderTitle":{"value":"","quote":"","file":"","page":1,"clause":""},"reference":{"value":"","quote":"","file":"","page":1,"clause":""},"issuingOrganisation":{"value":"","quote":"","file":"","page":1,"clause":""},"headContractPrincipal":{"value":"","quote":"","file":"","page":1,"clause":""},"contractForm":{"value":"","quote":"","file":"","page":1,"clause":""},"principal":"","dates":{"closing":{"effective":"","time":"","timezone":"","superseded":[],"changedBy":null,"quote":"","file":"","page":1,"clause":"","mandatory":true},"questions":null,"siteVisit":{"effective":"","mandatory":false,"timezone":"","quote":"","file":"","page":1,"clause":""},"validity":null,"contractTerm":null},"otherDates":[{"type":"issue|briefing|validity|commencement|completion|other","label":"","effective":"","mandatory":false,"quote":"","file":"","page":1,"clause":""}],"evaluation":[{"criterion":"","effective":"","superseded":null,"changedBy":null,"text":"","quote":"","file":"","page":1,"clause":""}]}`,
+    commercial: `{"commercialRisks":[{"title":"","text":"","severity":"high|medium|low","action":"","quote":"","file":"","page":1,"clause":"","stage":"commercial"}]}`,
+  };
+  const definitions: Record<ExtractionSection, string> = {
+    submission:
+      "This call extracts mandatory submission only. Mandatory submission means anything that must be done or supplied with the tender, including appendices, footnotes and returnable tables, as amended by addenda. Return one item per distinct obligation and keep thresholds, quantities, signatures and time limits. Exclude optional, desirable and for-information items, or return them with required false. Each returnable needs a short document name, a separate description, required status required|conditional|optional, and stage submission. Do not list individual pricing-table line items as separate returnables; nest them under the parent pricing schedule.",
+    conditions:
+      "This call extracts pre-award, post-award and missing documents only. Pre-award means after closing and before award. Post-award means after award or before or during performance. Do not put mandatory submission items here. Do not put commercial risks here. Return one item per distinct obligation.",
+    dates:
+      "This call extracts identification, dates and evaluation only. issuingOrganisation is the party inviting tenders and receiving submissions. headContractPrincipal is the separate end client if different. A questions deadline is not the tender closing date. Carry whether a site visit is mandatory. Quote enough adjacent text for short evaluation table rows, or quote the whole row. Evaluation weights should be complete.",
+    commercial:
+      "This call extracts commercial risks only. Commercial risks belong only in commercial risks, not in post-award obligations. Give each risk a short title, severity high|medium|low, and a suggested mitigation or clarification action.",
   };
   return `You are a careful Australian tender reviewer. Read every page. Return JSON only.
 Addenda override base documents. A questions deadline is not the tender closing date.
-Each item needs a verbatim quote of at most 25 words, plus the file name and page from the nearest [file p.N] marker.
-Keep post-award obligations out of mandatory submission items. Do not invent quotes.
+Each item needs a verbatim quote, plus the file name and page from the nearest [file p.N] marker, plus the governing clause.
+Quotes may be short when they are a complete table row. Otherwise keep quotes to at most 25 words.
+Do not invent quotes. Do not mention internal JSON field names in any user-facing text.
+${definitions[section]}
 Schema:
 ${schemas[section]}
 DOCUMENTS:
@@ -215,10 +269,22 @@ export function parseExtraction(raw: string): StructuredExtraction | null {
     const parsed = JSON.parse(jsonObjectFrom(raw)) as Partial<StructuredExtraction>;
     if (!parsed || typeof parsed !== "object") return null;
     return {
-      principal: typeof parsed.principal === "string" ? parsed.principal : "",
-      mandatorySubmission: items(parsed.mandatorySubmission),
-      preAward: items(parsed.preAward),
-      postAward: items(parsed.postAward),
+      principal: typeof parsed.principal === "string" ? parsed.principal : metadataValue(parsed.issuingOrganisation) || "",
+      tenderTitle: metadataValue(parsed.tenderTitle) || (typeof parsed.tenderTitle === "string" ? parsed.tenderTitle : ""),
+      reference: metadataValue(parsed.reference) || (typeof parsed.reference === "string" ? parsed.reference : ""),
+      issuingOrganisation: metadataValue(parsed.issuingOrganisation) || (typeof parsed.issuingOrganisation === "string" ? parsed.issuingOrganisation : ""),
+      headContractPrincipal: metadataValue(parsed.headContractPrincipal) || (typeof parsed.headContractPrincipal === "string" ? parsed.headContractPrincipal : ""),
+      contractForm: metadataValue(parsed.contractForm) || (typeof parsed.contractForm === "string" ? parsed.contractForm : ""),
+      metadata: {
+        tenderTitle: metadataItem(parsed.tenderTitle),
+        reference: metadataItem(parsed.reference),
+        issuingOrganisation: metadataItem(parsed.issuingOrganisation),
+        headContractPrincipal: metadataItem(parsed.headContractPrincipal),
+        contractForm: metadataItem(parsed.contractForm),
+      },
+      mandatorySubmission: items(parsed.mandatorySubmission, "submission"),
+      preAward: items(parsed.preAward, "pre_award"),
+      postAward: items(parsed.postAward, "post_award"),
       missingDocuments: items(parsed.missingDocuments),
       dates: {
         closing: dateItem(parsed.dates?.closing),
@@ -227,6 +293,7 @@ export function parseExtraction(raw: string): StructuredExtraction | null {
         validity: dateItem(parsed.dates?.validity),
         contractTerm: dateItem(parsed.dates?.contractTerm),
       },
+      otherDates: otherDateItems(parsed.otherDates),
       evaluation: Array.isArray(parsed.evaluation)
         ? parsed.evaluation.flatMap((item) => {
             const base = itemShape(item);
@@ -240,8 +307,8 @@ export function parseExtraction(raw: string): StructuredExtraction | null {
             }];
           })
         : [],
-      commercialRisks: items(parsed.commercialRisks),
-      returnables: items(parsed.returnables),
+      commercialRisks: riskItems(parsed.commercialRisks),
+      returnables: returnableItems(parsed.returnables),
     };
   } catch {
     return null;
@@ -320,11 +387,24 @@ function parseSection(raw: string): Partial<StructuredExtraction> | null {
 function emptyExtraction(): StructuredExtraction {
   return {
     principal: "",
+    tenderTitle: "",
+    reference: "",
+    issuingOrganisation: "",
+    headContractPrincipal: "",
+    contractForm: "",
+    metadata: {
+      tenderTitle: null,
+      reference: null,
+      issuingOrganisation: null,
+      headContractPrincipal: null,
+      contractForm: null,
+    },
     mandatorySubmission: [],
     preAward: [],
     postAward: [],
     missingDocuments: [],
     dates: { closing: null, questions: null, siteVisit: null, validity: null, contractTerm: null },
+    otherDates: [],
     evaluation: [],
     commercialRisks: [],
     returnables: [],
@@ -333,14 +413,21 @@ function emptyExtraction(): StructuredExtraction {
 
 function applySection(target: StructuredExtraction, section: ExtractionSection, part: Partial<StructuredExtraction>): void {
   if (section === "submission") {
-    target.mandatorySubmission = items(part.mandatorySubmission);
-    target.returnables = items(part.returnables);
+    target.mandatorySubmission = items(part.mandatorySubmission, "submission");
+    target.returnables = returnableItems(part.returnables);
   } else if (section === "conditions") {
-    target.preAward = items(part.preAward);
-    target.postAward = items(part.postAward);
+    target.preAward = items(part.preAward, "pre_award");
+    target.postAward = items(part.postAward, "post_award");
     target.missingDocuments = items(part.missingDocuments);
   } else if (section === "dates") {
-    target.principal = typeof part.principal === "string" ? part.principal : "";
+    const parsed = parseExtraction(JSON.stringify(part));
+    target.principal = parsed?.principal || (typeof part.principal === "string" ? part.principal : "");
+    target.tenderTitle = parsed?.tenderTitle ?? "";
+    target.reference = parsed?.reference ?? "";
+    target.issuingOrganisation = parsed?.issuingOrganisation ?? "";
+    target.headContractPrincipal = parsed?.headContractPrincipal ?? "";
+    target.contractForm = parsed?.contractForm ?? "";
+    target.metadata = parsed?.metadata ?? target.metadata;
     target.dates = {
       closing: dateItem(part.dates?.closing),
       questions: dateItem(part.dates?.questions),
@@ -348,26 +435,107 @@ function applySection(target: StructuredExtraction, section: ExtractionSection, 
       validity: dateItem(part.dates?.validity),
       contractTerm: dateItem(part.dates?.contractTerm),
     };
+    target.otherDates = otherDateItems(part.otherDates);
     target.evaluation = Array.isArray(part.evaluation) ? parseExtraction(JSON.stringify({ evaluation: part.evaluation }))?.evaluation ?? [] : [];
   } else {
-    target.commercialRisks = items(part.commercialRisks);
+    target.commercialRisks = riskItems(part.commercialRisks);
   }
 }
 
-function items(value: unknown): CitedItem[] {
+function items(value: unknown, stage?: ItemStage): CitedItem[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
-    const shaped = itemShape(item);
+    const shaped = itemShape(item, stage);
     return shaped ? [shaped] : [];
   });
 }
 
-function itemShape(value: unknown): CitedItem | null {
+function itemShape(value: unknown, stage?: ItemStage): CitedItem | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Record<string, unknown>;
   if (typeof item.quote !== "string" || typeof item.file !== "string" || typeof item.page !== "number") return null;
-  const text = typeof item.text === "string" ? item.text : item.quote;
-  return { text, quote: item.quote, file: item.file, page: item.page };
+  const text = typeof item.text === "string" ? item.text : typeof item.name === "string" ? item.name : item.quote;
+  const declared = item.stage === "submission" || item.stage === "pre_award" || item.stage === "post_award" || item.stage === "commercial" ? item.stage : stage;
+  return {
+    text: stripInternalNames(text),
+    quote: item.quote,
+    file: item.file,
+    page: item.page,
+    clause: typeof item.clause === "string" ? item.clause : null,
+    stage: declared,
+    required: item.required === false ? false : true,
+  };
+}
+
+function returnableItems(value: unknown): CitedReturnable[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const shaped = itemShape(entry, "submission");
+    if (!shaped) return [];
+    const item = entry as Record<string, unknown>;
+    const name = typeof item.name === "string" && item.name.trim() ? item.name.trim() : shaped.text;
+    const requiredStatus =
+      item.required === "conditional" || item.required === "optional" || item.required === false
+        ? item.required === "conditional"
+          ? "conditional"
+          : "optional"
+        : "required";
+    return [{
+      ...shaped,
+      name: stripInternalNames(name),
+      description: typeof item.description === "string" ? stripInternalNames(item.description) : shaped.text,
+      requiredStatus,
+      text: stripInternalNames(name),
+    }];
+  });
+}
+
+function riskItems(value: unknown): CitedRisk[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const shaped = itemShape(entry, "commercial");
+    if (!shaped) return [];
+    const item = entry as Record<string, unknown>;
+    const severity = item.severity === "high" || item.severity === "low" ? item.severity : "medium";
+    const title = typeof item.title === "string" && item.title.trim() ? item.title.trim() : shaped.text;
+    return [{
+      ...shaped,
+      title: stripInternalNames(title),
+      severity,
+      action: typeof item.action === "string" ? stripInternalNames(item.action) : "Seek clarification before pricing.",
+    }];
+  });
+}
+
+function otherDateItems(value: unknown): Array<CitedDate & { type: string; label: string }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const date = dateItem(entry);
+    if (!date || !entry || typeof entry !== "object") return [];
+    const item = entry as Record<string, unknown>;
+    return [{
+      ...date,
+      type: typeof item.type === "string" ? item.type : "other",
+      label: typeof item.label === "string" ? item.label : typeof item.type === "string" ? item.type : "Other date",
+    }];
+  });
+}
+
+function metadataItem(value: unknown): CitedMetadata | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Record<string, unknown>;
+  if (typeof item.value !== "string" || typeof item.quote !== "string" || typeof item.file !== "string" || typeof item.page !== "number") return null;
+  return { value: item.value, quote: item.quote, file: item.file, page: item.page, clause: typeof item.clause === "string" ? item.clause : null };
+}
+
+function metadataValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object" && typeof (value as { value?: unknown }).value === "string") return (value as { value: string }).value;
+  return "";
+}
+
+function stripInternalNames(value: string): string {
+  return value.replace(/\b(?:mandatorySubmission|preAward|postAward|commercialRisks|findingClass|hard_blocker)\b/g, "").replace(/\s+/g, " ").trim();
 }
 
 function dateItem(value: unknown): CitedDate | null {
@@ -383,6 +551,10 @@ function dateItem(value: unknown): CitedDate | null {
     quote: item.quote,
     file: item.file,
     page: item.page,
+    clause: typeof item.clause === "string" ? item.clause : null,
+    mandatory: typeof item.mandatory === "boolean" ? item.mandatory : undefined,
+    timezone: typeof item.timezone === "string" ? item.timezone : null,
+    time: typeof item.time === "string" ? item.time : null,
   };
 }
 

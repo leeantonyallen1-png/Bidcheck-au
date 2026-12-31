@@ -148,7 +148,9 @@ describe("V3 accuracy defect classes", () => {
     if (closing?.citation?.clause) assert.match(closing.citation.excerpt, new RegExp(closing.citation.clause, "i"));
     const ics = buildTenderIcs(report, []);
     assert.doesNotMatch(ics, /MISSING ADDENDUM/);
-    const due = actionChecklistRows(report).slice(1).map((row) => row[2]).find(Boolean) ?? "";
+    const actions = actionChecklistRows(report);
+    const dueIndex = actions[0]?.indexOf("Due date") ?? 2;
+    const due = actions.slice(1).map((row) => row[dueIndex]).find((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)) ?? "";
     assert.match(due, /^2027-03-25$/);
   });
 

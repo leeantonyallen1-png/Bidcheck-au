@@ -112,6 +112,7 @@ export function briefingStatus(report: AnalysisReport): string {
 }
 
 export function contractForm(report: AnalysisReport): string {
+  if (report.contractForm?.trim()) return report.contractForm.trim();
   const flag = report.redFlags.find((item) => /AS\s?2124|AS\s?4000/i.test(item.title));
   if (flag) {
     if (/2124/.test(flag.title)) return "AS 2124";
@@ -127,14 +128,18 @@ export function shownCompliance(report: AnalysisReport): AnalysisReport["complia
   return report.compliance.filter((item) => item.findingClass !== "missing_information");
 }
 
-export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number } {
-  return shownCompliance(report).reduce(
-    (tally, item) => {
-      tally[item.status] += 1;
-      return tally;
+export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number; missingDocuments: number } {
+  const tally = shownCompliance(report).reduce(
+    (counts, item) => {
+      counts[item.status] += 1;
+      return counts;
     },
-    { pass: 0, check: 0, missing: 0 },
+    { pass: 0, check: 0, missing: 0, missingDocuments: 0 },
   );
+  tally.missingDocuments = report.compliance.filter((item) => item.findingClass === "missing_information").length
+    || report.missingDocuments?.references.length
+    || 0;
+  return tally;
 }
 
 export function highRedFlagCount(report: AnalysisReport): number {
@@ -218,17 +223,35 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   if (report.missingDocuments) {
     nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
   }
+  const assessment = report.assessmentDate && /^\d{4}-\d{2}-\d{2}$/.test(report.assessmentDate)
+    ? new Date(`${report.assessmentDate}T00:00:00`)
+    : new Date();
   if (briefing?.mandatory) {
-    nextActions.push(
-      `Diary the mandatory site briefing: ${shortDateLabel(briefing.value)}${briefing.timezone ? ` · ${briefing.timezone}` : ""}.`,
-    );
+    const briefingDate = parseLooseDate(briefing.value);
+    if (briefingDate && briefingDate.getTime() < assessment.getTime()) {
+      const attended = report.reasons.some((reason) => /records attendance|attended/i.test(reason));
+      nextActions.push(
+        attended
+          ? "The mandatory site briefing was attended. Retain the sign-in evidence."
+          : "The mandatory site briefing date has passed and attendance is not recorded. Treat the tender as non-conforming unless the principal confirms otherwise.",
+      );
+    } else {
+      nextActions.push(
+        `Diary the mandatory site briefing: ${shortDateLabel(briefing.value)}${briefing.timezone ? ` · ${briefing.timezone}` : ""}.`,
+      );
+    }
   }
   if (questions) {
-    nextActions.push(
-      `Submit clarification questions through ${portalLabel(report.tenderPortal)} before the Q&A cutoff: ${shortDateLabel(questions.value)}${
-        questions.timezone ? ` · ${questions.timezone}` : ""
-      }.`,
-    );
+    const questionDate = parseLooseDate(questions.value);
+    if (questionDate && questionDate.getTime() < assessment.getTime()) {
+      nextActions.push("The clarification deadline has passed.");
+    } else {
+      nextActions.push(
+        `Submit clarification questions through ${portalLabel(report.tenderPortal)} before the Q&A cutoff: ${shortDateLabel(questions.value)}${
+          questions.timezone ? ` · ${questions.timezone}` : ""
+        }.`,
+      );
+    }
   }
   if (openChecks.length) {
     nextActions.push(`Close ${openChecks.length} open CHECK/MISSING compliance item${openChecks.length === 1 ? "" : "s"}, starting with ${openChecks[0].requirement}.`);
@@ -265,7 +288,9 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     openMandatoryChecks,
     shouldBid: [
       `${report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict} at ${report.score}/100`,
-      `${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`,
+      report.preview
+        ? `Provisional parser preview: ${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`
+        : `${highFlags} high commercial red flag${highFlags === 1 ? "" : "s"}`,
       report.preview
         ? `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} detected — unlock full report to see exact clauses & actions`
         : `${preAwardGapCount} pre-award gap${preAwardGapCount === 1 ? "" : "s"} to close before award`,
@@ -363,7 +388,7 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     `High red flags: ${highRedFlagCount(report)} · Total red flags: ${report.redFlagCount}`,
     report.preview
       ? "Full compliance, schedules and AI notes are locked on this preview."
-      : `Compliance: ${tally.pass} pass · ${tally.check} check · ${tally.missing} missing`,
+      : `Compliance: ${tally.pass} pass · ${tally.check} check · ${tally.missing} missing · ${tally.missingDocuments} missing documents`,
     "",
     "Key reasons:",
     ...report.reasons.slice(0, 5).map((reason) => `• ${reason}`),

@@ -52,17 +52,18 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
 export function actionChecklistRows(report: AnalysisReport): string[][] {
   const brief = buildDecisionBrief(report);
   const close = report.dates.find((item) => item.id === "closing")?.value ?? "";
+  const questions = report.dates.find((item) => item.id === "questions")?.value ?? close;
   const label = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
+  const rows: Array<[string, string, string, string, string, string, string]> = [
+    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", isoDate(close), item.status === "pass" ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.missing.map((item) => [item.title, "Bid manager", "1", isoDate(questions), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.preAward.map((item) => [item.title, "Commercial manager", "2", "Before award", item.status === "pass" ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.postAward.map((item) => [item.title, "Project manager", "3", "Before commencement", "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.commercial.map((item) => [item.title, "Commercial manager", item.status === "high" ? "1" : "2", isoDate(questions), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+  ];
   return [
-    ["Action", "Owner", "Due date", "Status", "Source", "Label"],
-    ...[...brief.mandatory, ...brief.missing, ...brief.preAward].map((item) => [
-      item.title,
-      "",
-      isoDate(close),
-      "Open",
-      citationLabel(item),
-      label,
-    ]),
+    ["Action", "Owner", "Priority", "Due date", "Status", "Source", "Label"],
+    ...rows,
   ];
 }
 
@@ -105,16 +106,19 @@ export async function buildHandoffPdf(report: AnalysisReport): Promise<Uint8Arra
     ...brief.reasons.map((item) => `- ${item.detail}`),
     "",
     "Mandatory Submission Requirements",
-    ...brief.mandatory.map((item) => `- ${item.title}: ${item.detail}`),
+    ...brief.mandatory.map((item) => `- ${item.title}: ${item.detail}${citationSuffix(item)}`),
     "",
     "Pre-Award Conditions",
-    ...brief.preAward.map((item) => `- ${item.title}: ${item.detail}`),
+    ...brief.preAward.map((item) => `- ${item.title}: ${item.detail}${citationSuffix(item)}`),
+    "",
+    "Post-award / pre-commencement",
+    ...brief.postAward.map((item) => `- ${item.title}: ${item.detail}${citationSuffix(item)}`),
     "",
     "Missing Information",
-    ...(brief.missing.length ? brief.missing.map((item) => `- ${item.title}: ${item.detail}`) : ["- None extracted. Still check the portal."]),
+    ...(brief.missing.length ? brief.missing.map((item) => `- ${item.title}: ${item.detail}${citationSuffix(item)}`) : ["- None extracted. Still check the portal."]),
     "",
     "Commercial Risks",
-    ...brief.commercial.map((item) => `- ${item.title}: ${item.detail}`),
+    ...brief.commercial.map((item) => `- ${item.title}: ${item.detail}${citationSuffix(item)}`),
     "",
     "Confidence and limits",
     brief.confidence.ocr,
@@ -170,6 +174,11 @@ function matrixRow(priority: number, section: string, item: { title: string; sta
     item.evidence === "manual" ? "Requires manual portal check" : "Verified from uploaded documents",
     label,
   ];
+}
+
+function citationSuffix(item: { citation: AnalysisReport["compliance"][number]["citation"] }): string {
+  if (!item.citation) return "";
+  return ` [${item.citation.fileName ?? "document"} p.${item.citation.page ?? "?"} ${item.citation.clause ?? ""}]`.replace(/\s+]/, "]");
 }
 
 function citationLabel(item: { citation: AnalysisReport["compliance"][number]["citation"] }): string {

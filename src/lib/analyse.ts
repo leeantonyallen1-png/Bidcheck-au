@@ -81,7 +81,10 @@ export async function analysePdfPack(options: {
     try {
       const extraction = await extractStructured(pages);
       if (!extraction) throw new Error("structured extraction unavailable");
-      mergeStructuredExtraction(parsed, extraction, pages);
+      const merged = mergeStructuredExtraction(parsed, extraction, pages);
+      if (merged.unverified.length) {
+        console.info("Unverified structured items", merged.unverified.length);
+      }
       if (!extraction.failedSections.includes("conditions")) {
         structuredMissing = missingFromExtraction(extraction, pages) ?? missingDocuments;
       }
@@ -112,7 +115,7 @@ export async function analysePdfPack(options: {
     fileNames,
     pageCount: pages.length,
     source: options.source,
-    engine: llm ? "hybrid" : "deterministic",
+    engine: options.includeLlm === true && !reducedAccuracy ? "hybrid" : llm ? "hybrid" : "deterministic",
     llmSummary: llm?.summary ? correctClosingSummary(llm.summary, parsed.dates) : llm?.summary,
     briefing: llm,
     missingDocuments: structuredMissing,
@@ -122,12 +125,17 @@ export async function analysePdfPack(options: {
   });
   report.tenderPortal = detectTenderPortal(pages.map((page) => page.text).join("\n"));
   if (reducedAccuracy) {
+    report.analysisLabel = "Reduced accuracy mode";
     report.summary = `Reduced accuracy mode. ${report.summary}`;
     report.reasons = ["Reduced accuracy mode: the structured model call failed, so the rule-based parser was used.", ...report.reasons];
   } else if (sectionFailures.length) {
     const label = `Reduced accuracy mode for: ${sectionFailures.join(", ")}. Rule-based results were kept for those sections.`;
+    report.analysisLabel = label;
     report.summary = `${label} ${report.summary}`;
     report.reasons = [label, ...report.reasons];
+  } else if (options.includeLlm === true) {
+    report.analysisMode = "ai";
+    report.analysisLabel = "AI extraction, quotes verified";
   }
   const structuredUsage = takeStructuredUsage();
   const notesUsage = takeLastLlmUsage();
@@ -150,6 +158,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     ...report,
     preview: true,
     analysisMode: "parser",
+    analysisLabel: "Provisional parser preview",
     engine: "deterministic",
     reasons: report.reasons.slice(0, 2),
     blockers: report.blockers.slice(0, 2),

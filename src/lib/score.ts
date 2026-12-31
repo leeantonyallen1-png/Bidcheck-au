@@ -29,7 +29,7 @@ export function buildReport(options: {
 }): AnalysisReport {
   const { parsed, profile } = options;
   const compliance = withMissingInformation(
-    withObligations(buildCompliance(parsed, profile), parsed.obligations ?? []),
+    withObligations(buildCompliance(parsed, profile), parsed.obligations ?? [], profile),
     options.missingDocuments ?? null,
   );
   const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
@@ -78,6 +78,11 @@ export function buildReport(options: {
     evaluationCriteria: parsed.evaluationCriteria ?? [],
     assessmentDate: profile.assessmentDate,
     jurisdiction: parsed.jurisdiction,
+    contractForm: parsed.contractForm ?? null,
+    issuingOrganisation: parsed.issuingOrganisation ?? parsed.principal,
+    headContractPrincipal: parsed.headContractPrincipal ?? null,
+    secondaryChecks: parsed.secondaryChecks ?? [],
+    analysisLabel: options.engine === "hybrid" ? "AI extraction, quotes verified" : "AU/WA procurement parser",
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
@@ -179,9 +184,13 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: `Workers Compensation${parsed.jurisdiction ? ` (${parsed.jurisdiction})` : ""}${limit}`,
         category: "Insurance",
         findingClass: fieldUnknown(profile, profile.workersCompStatus) || profile.workersComp ? req.workersCompStage : "hard_blocker",
-        status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : profile.workersComp ? "check" : "missing",
+        status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : workersCompCurrent(profile) ? "pass" : profile.workersComp ? "check" : "missing",
         detail: fieldUnknown(profile, profile.workersCompStatus)
           ? "Your profile does not say whether Workers Compensation is held. Unknown cover is not treated as met."
+          : workersCompCurrent(profile)
+          ? `PASS (self-reported): Workers Compensation is current on your profile. Attach a current certificate of currency covering every worker on the Works.${
+              req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
+            }${actNote}`
           : profile.workersComp
           ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
@@ -192,6 +201,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
             ? `Zero baseline Workers' Compensation cover — while the RFT checks certificates before award, operating without any statutory Workers' Compensation is a commercial/statutory NO-GO for WA council tenders.${actNote}`
             : `Zero baseline Workers' Compensation cover is a commercial/statutory NO-GO for WA council tenders.${actNote}`,
         citation: req.workersCompCitation,
+        selfReported: workersCompCurrent(profile),
       }),
     );
   }
@@ -556,21 +566,27 @@ function assessmentDate(profile: CompanyProfile): Date {
   return new Date();
 }
 
-function withObligations(items: ComplianceItem[], obligations: ParsedTender["obligations"]): ComplianceItem[] {
+function withObligations(items: ComplianceItem[], obligations: ParsedTender["obligations"], profile?: CompanyProfile): ComplianceItem[] {
   const next = [...items];
   for (const obligation of obligations ?? []) {
-    if (next.some((item) => item.requirement.toLowerCase() === obligation.requirement.toLowerCase())) continue;
-    if (next.some((item) => obligation.detail.toLowerCase().includes(item.requirement.toLowerCase()) && item.citation?.excerpt === obligation.citation.excerpt)) {
+    const match = next.find((item) => item.requirement.toLowerCase() === obligation.requirement.toLowerCase()
+      || (obligation.detail.toLowerCase().includes(item.requirement.toLowerCase()) && item.citation?.excerpt === obligation.citation.excerpt)
+      || tokenOverlap(item.requirement, obligation.requirement) >= 0.72);
+    if (match) {
+      match.findingClass = obligation.findingClass;
+      match.citation = obligation.citation ?? match.citation;
       continue;
     }
+    const evaluated = profile ? evaluateObligation(obligation.requirement, obligation.detail, profile) : { status: "check" as const, detail: obligation.detail, selfReported: false };
     next.push({
       id: `ob-${obligation.id}`,
       requirement: obligation.requirement,
-        category: obligation.findingClass === "pre_award" ? "Pre-award" : obligation.findingClass === "post_award" ? "Post-award" : "Submission",
+      category: obligation.findingClass === "pre_award" ? "Pre-award" : obligation.findingClass === "post_award" ? "Post-award" : "Submission",
       findingClass: obligation.findingClass,
-      status: "check",
-      detail: obligation.detail,
+      status: evaluated.status,
+      detail: evaluated.detail,
       citation: obligation.citation,
+      selfReported: evaluated.selfReported,
     });
   }
   return next;
@@ -578,18 +594,19 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
 
 export function withMissingInformation(items: ComplianceItem[], missing: MissingDocumentWarning | null): ComplianceItem[] {
   if (!missing) return items;
-  return [
-    {
-      id: "missing-docs",
-      requirement: "Missing information",
-      category: "Missing Information",
-      findingClass: "missing_information",
-      status: "check",
-      detail: `${missing.title}. ${missing.references.join(", ")} ${missing.references.length === 1 ? "was" : "were"} referenced but not supplied. This is not a pass.`,
-      citation: missing.citation ?? null,
-    },
-    ...items,
-  ];
+  const rows = (missing.items?.length
+    ? missing.items
+    : missing.references.map((text) => ({ text, citation: missing.citation ?? null }))
+  ).map((entry, index) => ({
+    id: index === 0 ? "missing-docs" : `missing-docs-${index + 1}`,
+    requirement: entry.text,
+    category: "Missing Information",
+    findingClass: "missing_information" as const,
+    status: "check" as const,
+    detail: `${entry.text} was referenced but not supplied. This is not a pass.`,
+    citation: entry.citation,
+  }));
+  return [...rows, ...items];
 }
 
 function scoreTender(
@@ -611,10 +628,11 @@ function scoreTender(
   const hardBlockers: string[] = [];
 
   const closing = parsed.dates.find((item) => item.id === "closing");
-  const closingDate = closing && !closing.verificationWarning ? parseAuDate(closing.value) : null;
+  const closingDate = closing ? parseAuDate(closing.value) : null;
   if (closing?.verificationWarning) {
     reasons.push(closing.verificationWarning);
-  } else if (closingDate) {
+  }
+  if (closingDate) {
     const days = daysUntilClose(closingDate, assessmentDate(profile));
     if (days < 0) {
       score -= 45;
@@ -665,10 +683,16 @@ function scoreTender(
     }
   }
 
+  const seenRisks = new Set<string>();
+  let commercialDeduction = 0;
   for (const flag of parsed.redFlags) {
-    if (flag.severity === "high") score -= 5;
-    if (flag.severity === "medium") score -= 2;
+    const key = flag.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (seenRisks.has(key)) continue;
+    seenRisks.add(key);
+    if (flag.severity === "high") commercialDeduction += 5;
+    if (flag.severity === "medium") commercialDeduction += 2;
   }
+  score -= Math.min(12, commercialDeduction);
 
   if (parsed.schedules.length >= 8) {
     reasons.push(`${parsed.schedules.length} returnable schedules were identified. Allow production time, not just pricing time.`);
@@ -701,22 +725,20 @@ function scoreTender(
 
   score = Math.max(0, Math.min(100, Math.round(score)));
 
+  const highRisks = parsed.redFlags.filter((flag) => flag.severity === "high");
+  const commercialNoGo = highRisks.length >= 3 && highRisks.every((flag) => /unlimited|uncapped|terminate for convenience|no limitation of liability/i.test(`${flag.title} ${flag.detail}`));
   const hardBlockerOverride = hardBlockers.length > 0;
   let verdict: Verdict = "GO";
-  if (hardBlockerOverride) {
+  if (hardBlockerOverride || commercialNoGo) {
     verdict = "NO-GO";
     score = Math.min(score, 39);
-  } else if (blockers.length >= 2 || (blockers.length >= 1 && score < 50) || score < 38) {
-    verdict = "NO-GO";
-  } else if (blockers.length === 1 || score < 78 || compliance.some((row) => row.status === "check")) {
+  } else if (
+    missingDocuments ||
+    blockers.length >= 1 ||
+    highRisks.length > 0 ||
+    compliance.some((row) => row.status === "check" || row.status === "missing")
+  ) {
     verdict = "CONDITIONAL";
-  }
-
-  if (missingDocuments && !hardBlockerOverride) {
-    if (verdict === "GO") verdict = "CONDITIONAL";
-    reasons.unshift(
-      `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,
-    );
   }
 
   if (hardBlockers.length) {
@@ -729,17 +751,21 @@ function scoreTender(
         ? BASELINE_OVERRIDE_SUMMARY
         : `NO-GO: a mandatory submission requirement cannot be met. ${hardBlockers[0] ?? ""}`.trim(),
     );
-  } else if (missingDocuments) {
-    reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);
+  } else if (commercialNoGo) {
+    reasons.unshift(`NO-GO: named high-severity commercial risks need a commercial review decision: ${highRisks.map((flag) => flag.title).join(", ")}.`);
   } else if (verdict === "GO") {
     reasons.unshift("No hard eligibility blocker was found against the company profile you entered.");
-  } else if (verdict === "CONDITIONAL") {
-    reasons.unshift("The opportunity is bid-able if the open compliance checks and commercial flags are closed before lodgement.");
+  } else if (highRisks.length) {
+    reasons.unshift(`CONDITIONAL: commercial review is required for ${highRisks.map((flag) => flag.title).join(", ")}.`);
+  } else if (missingDocuments) {
+    reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);
   } else {
-    reasons.unshift(
-      blockers.length
-        ? "Do not commit a full bid until the blockers below are resolved or the tender is declined."
-        : "The score is low enough that a full bid should wait until the commercial and compliance gaps are closed.",
+    reasons.unshift("The opportunity is bid-able if the open compliance checks and commercial flags are closed before lodgement.");
+  }
+
+  if (missingDocuments && !hardBlockerOverride) {
+    reasons.push(
+      `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,
     );
   }
 
@@ -796,4 +822,34 @@ function fieldUnknown(profile: CompanyProfile, status: CompanyProfile["workersCo
   if (profile.profileUnknown) return true;
   if (status === "unknown") return true;
   return fallbackUnknown;
+}
+
+function workersCompCurrent(profile: CompanyProfile): boolean {
+  if (!profile.workersComp && profile.workersCompStatus !== "yes") return false;
+  if (!profile.wcExpiry) return true;
+  const expiry = parseAuDate(profile.wcExpiry) ?? (/^\d{4}-\d{2}-\d{2}$/.test(profile.wcExpiry) ? new Date(`${profile.wcExpiry}T00:00:00`) : null);
+  if (!expiry) return true;
+  return expiry.getTime() >= assessmentDate(profile).getTime();
+}
+
+function evaluateObligation(requirement: string, detail: string, profile: CompanyProfile): { status: ComplianceItem["status"]; detail: string; selfReported: boolean } {
+  const text = `${requirement} ${detail}`;
+  if (/workers.?compensation/i.test(text) && workersCompCurrent(profile)) {
+    return { status: "pass", detail: "PASS (self-reported): current Workers Compensation is marked on the profile. Attach the certificate as a separate lodgement task.", selfReported: true };
+  }
+  if (/public liability/i.test(text) && profileLiabilityMillions(profile) >= 20) {
+    return { status: "pass", detail: "PASS (self-reported): Public Liability on the profile meets a $20 million baseline. Attach the certificate as a separate lodgement task.", selfReported: true };
+  }
+  if (/electrical/i.test(text) && (profile.electricalLicence || profile.tradeType === "electrical")) {
+    return { status: "pass", detail: "PASS (self-reported): electrical licence is marked on the profile. Attach the licence as a separate lodgement task.", selfReported: true };
+  }
+  return { status: "check", detail, selfReported: false };
+}
+
+function tokenOverlap(a: string, b: string): number {
+  const left = a.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((token) => token.length > 2);
+  const right = b.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((token) => token.length > 2);
+  if (!left.length || !right.length) return 0;
+  const set = new Set(left);
+  return right.filter((token) => set.has(token)).length / Math.max(left.length, right.length);
 }
