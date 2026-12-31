@@ -11,6 +11,8 @@ function SuccessInner() {
   const params = useSearchParams();
   const router = useRouter();
   const [message, setMessage] = useState("Confirming payment…");
+  const [analysing, setAnalysing] = useState(false);
+  const [step, setStep] = useState(0);
   const [needsReupload, setNeedsReupload] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     checkoutSessionId: string;
@@ -46,6 +48,8 @@ function SuccessInner() {
     async function unlockPendingPack() {
       try {
         const pending = await loadPendingPack();
+        setAnalysing(true);
+        setStep(0);
         if (!pending) {
           setNeedsReupload(true);
           setMessage("Payment is confirmed. Upload your tender pack to open the full report.");
@@ -57,6 +61,7 @@ function SuccessInner() {
         const response = await fetch("/api/analyse", { method: "POST", body: form });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "The paid analysis could not be re-run.");
+        setAnalysing(false);
         persistReport(payload.report);
         await clearPendingPack();
         router.push("/report");
@@ -67,11 +72,33 @@ function SuccessInner() {
     }
   }, [params, router]);
 
+  useEffect(() => {
+    if (!analysing) return;
+    const timers = [
+      window.setTimeout(() => setStep(1), 8000),
+      window.setTimeout(() => setStep(2), 25000),
+      window.setTimeout(() => setStep(3), 50000),
+    ];
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [analysing]);
+
   return (
     <div className="wrap report">
       <div className="card">
         <h2>Welcome to BidCheck AU</h2>
         <p>{message}</p>
+        {analysing ? (
+          <div className="loading" role="status">
+            <p>This usually takes about 1–2 minutes.</p>
+            <ol className="load-steps">
+              {["Reading documents", "Extracting requirements", "Checking dates and addenda", "Building the report"].map((label, index) => (
+                <li key={label} className={index === step ? "on" : index < step ? "done" : ""}>
+                  {index + 1}. {label}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
         <ol>
           <li>Open the full report and check every citation against the PDF.</li>
           <li>Save the company profile so the next scan starts from your licences and insurance.</li>
