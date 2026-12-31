@@ -102,6 +102,7 @@ export type DateItem = {
 export type ComplianceItem = {
   id: string;
   requirement: string;
+  title?: string;
   category: string;
   findingClass: FindingClass;
   status: ComplianceStatus;

@@ -15,6 +15,17 @@ const TZID: Record<string, string> = {
   AEDT: "Australia/Sydney",
 };
 
+const JURISDICTION_TZ: Record<string, string> = {
+  NT: "Australia/Darwin",
+  SA: "Australia/Adelaide",
+  WA: "Australia/Perth",
+  QLD: "Australia/Brisbane",
+  NSW: "Australia/Sydney",
+  VIC: "Australia/Melbourne",
+  ACT: "Australia/Sydney",
+  TAS: "Australia/Hobart",
+};
+
 const SAMPLE_ICS_NOTE = "FICTIONAL SAMPLE / DEMO TENDER — DO NOT DIARY AS A LIVE COUNCIL DEADLINE.";
 
 function sampleSummary(report: AnalysisReport, summary: string): string {
@@ -42,6 +53,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       description: sampleDescription(report, dateDescription(report, closing)),
       value: closing.value,
       timezone: closing.timezone ?? report.timezoneLabel,
+      jurisdiction: report.jurisdiction,
       alarmHours: 24,
     });
     if (event) events.push(event);
@@ -59,6 +71,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       description: sampleDescription(report, dateDescription(report, briefing)),
       value: briefing.value,
       timezone: briefing.timezone ?? report.timezoneLabel,
+      jurisdiction: report.jurisdiction,
       alarmHours: 12,
     });
     if (event) events.push(event);
@@ -73,6 +86,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       description: sampleDescription(report, dateDescription(report, questions)),
       value: questions.value,
       timezone: questions.timezone ?? report.timezoneLabel,
+      jurisdiction: report.jurisdiction,
       alarmHours: 24,
     });
     if (event) events.push(event);
@@ -98,6 +112,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
           ),
           value: timedValue,
           timezone: item.dueTimezone ?? closing?.timezone ?? report.timezoneLabel,
+          jurisdiction: report.jurisdiction,
           alarmHours: 24,
         })
       : allDayEvent({
@@ -192,12 +207,13 @@ function dateEvent(options: {
   description: string;
   value: string;
   timezone: string | null;
+  jurisdiction?: string | null;
   alarmHours: number;
 }): string | null {
   const date = parseAuDate(options.value);
   if (!date) return null;
   const time = parseClock(`${options.value}`);
-  const zone = zoneId(options.timezone);
+  const zone = zoneId(options.timezone, options.jurisdiction);
   const start = time
     ? `${zone ? `DTSTART;TZID=${zone}` : "DTSTART"}:${compactDate(date)}T${pad(time.hours)}${pad(time.minutes)}00`
     : `DTSTART;VALUE=DATE:${compactDate(date)}`;
@@ -237,8 +253,16 @@ function allDayEvent(options: {
   ].join("\r\n");
 }
 
-function zoneId(label: string | null | undefined): string | null {
-  if (label && /queensland|\bQLD\b|brisbane/i.test(label)) return "Australia/Brisbane";
+function zoneId(label: string | null | undefined, jurisdiction?: string | null): string | null {
+  const haystack = `${jurisdiction ?? ""} ${label ?? ""}`;
+  if (/\bNT\b|Northern Territory|Darwin/i.test(haystack)) return JURISDICTION_TZ.NT;
+  if (/\bSA\b|South Australia|Adelaide/i.test(haystack)) return JURISDICTION_TZ.SA;
+  if (/\bWA\b|Western Australia|Perth/i.test(haystack)) return JURISDICTION_TZ.WA;
+  if (/\bQLD\b|Queensland|Brisbane/i.test(haystack)) return JURISDICTION_TZ.QLD;
+  if (/\bNSW\b|New South Wales|Sydney/i.test(haystack)) return JURISDICTION_TZ.NSW;
+  if (/\bVIC\b|Victoria|Melbourne/i.test(haystack)) return JURISDICTION_TZ.VIC;
+  if (/\bACT\b|Australian Capital Territory|Canberra/i.test(haystack)) return JURISDICTION_TZ.ACT;
+  if (/\bTAS\b|Tasmania|Hobart/i.test(haystack)) return JURISDICTION_TZ.TAS;
   const zone = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
   return zone ? TZID[zone] ?? null : null;
 }

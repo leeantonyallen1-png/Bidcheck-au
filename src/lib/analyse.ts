@@ -1,6 +1,8 @@
-import { enrichWithLlm, pagesNotAnalysed, takeLastLlmUsage } from "./llm";
+import { enrichWithLlm, llmConfigured, pagesNotAnalysed, takeLastLlmUsage } from "./llm";
 import { mergeStructuredExtraction, missingFromExtraction } from "./llm-merge";
-import { extractStructured, takeStructuredUsage } from "./structured-extract";
+import { extractStructured, structuredCallerConfigured, takeStructuredUsage } from "./structured-extract";
+import { AnalysisUnavailableError } from "./provider-error";
+import { applyReconciledEvaluation, attachDateParts, rewriteBriefingFromEvaluation } from "./reconcile";
 import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
 import { parseTender } from "./parser";
@@ -49,6 +51,8 @@ export async function analysePdfPack(options: {
     throw new PdfExtractError("None of the uploaded PDFs had extractable text.");
   }
   const parsed = parseTender(pages);
+  parsed.dates = attachDateParts(parsed.dates);
+  parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
   if (parsed.jurisdiction === "QLD") {
     parsed.timezoneLabel = `${parsed.timezoneLabel} Queensland`;
     parsed.dates = parsed.dates.map((item) => ({
@@ -79,8 +83,13 @@ export async function analysePdfPack(options: {
   if (options.includeLlm === true) {
     try {
       const extraction = await extractStructured(pages);
-      if (!extraction) throw new Error("structured extraction unavailable");
+      if (!extraction) {
+        if (!structuredCallerConfigured() && !llmConfigured()) throw new AnalysisUnavailableError("PROVIDER_AUTH");
+        throw new Error("structured extraction unavailable");
+      }
       const merged = mergeStructuredExtraction(parsed, extraction, pages);
+      parsed.dates = attachDateParts(parsed.dates);
+      parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
       if (merged.unverified.length) {
         console.info("Unverified structured items", merged.unverified.length);
       }
@@ -93,6 +102,7 @@ export async function analysePdfPack(options: {
       }
       sectionFailures = extraction.failedSections;
     } catch (error) {
+      if (error instanceof AnalysisUnavailableError) throw error;
       reducedAccuracy = true;
       console.error("Structured extraction failed", error instanceof Error ? error.message : "unknown error");
     }
@@ -106,6 +116,7 @@ export async function analysePdfPack(options: {
           missingDocuments: structuredMissing,
           unreadDocuments,
           pagesNotAnalysed: omitted,
+          evaluationCriteria: parsed.evaluationCriteria,
         })
       : null;
   if (options.includeLlm === true && !reducedAccuracy && !llm) {
@@ -116,6 +127,7 @@ export async function analysePdfPack(options: {
       missingDocuments: structuredMissing,
       unreadDocuments,
       pagesNotAnalysed: omitted,
+      evaluationCriteria: parsed.evaluationCriteria,
     });
   }
   const report = buildReport({
@@ -149,6 +161,8 @@ export async function analysePdfPack(options: {
     report.analysisLabel = "AI extraction, quotes verified";
     report.paidAnalysisNote = "The free preview was a preliminary parser signal. This paid analysis checks the uploaded documents; confirm every citation before lodging.";
   }
+  report.evaluationCriteria = applyReconciledEvaluation(report.evaluationCriteria ?? [], pages);
+  if (report.briefing) report.briefing = rewriteBriefingFromEvaluation(report);
   if (options.includeLlm === true && !report.briefing) {
     report.briefing = fallbackBriefing(report);
     report.paidAnalysisNote = `${report.paidAnalysisNote ?? ""} Briefing fallback was used because the notes call did not return usable text.`.trim();

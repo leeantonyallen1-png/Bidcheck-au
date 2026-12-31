@@ -14,6 +14,7 @@ import {
   verifyLiveEntitlement,
 } from "@/lib/billing";
 import { PdfExtractError } from "@/lib/pdf-extract";
+import { ANALYSIS_UNAVAILABLE_MESSAGE, AnalysisUnavailableError, alertOps } from "@/lib/provider-error";
 import { allowGlobal, allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
 import type { CompanyProfile } from "@/lib/types";
 import { MAX_PACK_BYTES, MAX_PACK_FILES } from "@/lib/upload-limits";
@@ -121,6 +122,14 @@ export async function POST(request: Request) {
       if (singleSession) endSingleConsume(singleSession);
     }
   } catch (error) {
+    if (error instanceof AnalysisUnavailableError) {
+      console.error("ANALYSIS_UNAVAILABLE", error.code);
+      await alertOps(error.code, "Paid analysis was not delivered because the AI provider returned a non-retryable error.");
+      return NextResponse.json(
+        { error: ANALYSIS_UNAVAILABLE_MESSAGE, code: error.code, retry: true },
+        { status: 503 },
+      );
+    }
     if (!(error instanceof PdfExtractError)) {
       console.error("BidCheck analysis failed", error instanceof Error ? error.message : "unknown error");
     }

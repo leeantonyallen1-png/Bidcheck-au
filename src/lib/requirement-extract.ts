@@ -169,9 +169,16 @@ function clauseOnSameLine(pageText: string, excerpt: string): string | null {
   return line?.match(/^\s*(Clause\s+\d+(?:\.\d+)?)/i)?.[1] ?? null;
 }
 
+export function shortTitle(value: string): string {
+  const cleaned = value.replace(/\s+/g, " ").replace(/^(?:page\s+\d+\s+of\s+\d+|request for tender)\s*/i, "").trim();
+  if (cleaned.length <= 72) return cleaned;
+  const slice = cleaned.slice(0, 72);
+  const space = slice.lastIndexOf(" ");
+  return (space > 24 ? slice.slice(0, space) : slice).trim();
+}
+
 function shortLabel(sentence: string): string {
-  const cleaned = sentence.replace(/\s+/g, " ").replace(/^(?:page\s+\d+\s+of\s+\d+|request for tender)\s*/i, "").trim();
-  return cleaned.slice(0, 90);
+  return sentence.replace(/\s+/g, " ").replace(/^(?:page\s+\d+\s+of\s+\d+|request for tender)\s*/i, "").trim();
 }
 
 function slug(value: string): string {

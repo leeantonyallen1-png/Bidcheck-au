@@ -1,4 +1,5 @@
-import type { CompanyProfile, DateItem, EstimatorBriefing, MissingDocumentWarning, PageText } from "./types";
+import { ProviderRequestError } from "./provider-error";
+import type { CompanyProfile, DateItem, EstimatorBriefing, EvaluationCriterion, MissingDocumentWarning, PageText } from "./types";
 
 export type LlmContext = {
   dates: DateItem[];
@@ -7,6 +8,7 @@ export type LlmContext = {
   missingDocuments: MissingDocumentWarning | null;
   unreadDocuments: string[];
   pagesNotAnalysed: number;
+  evaluationCriteria?: EvaluationCriterion[];
 };
 
 const MAX_CHARS = 120_000;
@@ -95,7 +97,7 @@ Read the extracted RFT excerpts and return JSON only, with keys:
 - summary: a JSON string, or an array of 3-5 short sentence strings, covering scope, close, eligibility and bid risk. Use one fact per sentence.
 - clarificationQuestions: array of exactly 3 clarification questions for the portal named in the documents, or for the buyer's tender portal if none is named
 - takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
-Use the EFFECTIVE DATES below. Addendum dates override conflicting base-document dates.
+Use the EFFECTIVE DATES and FINAL EVALUATION WEIGHTINGS below. Addendum dates and weightings override conflicting base-document values.
 Do not tell the estimator to attend a site visit if the profile says the visit was attended.
 Do not instruct the estimator to meet a deadline marked PASSED. If clarification has passed, say to price an allowance, state a departure, or decide whether to contact the buyer. Label clarification questions as questions only if the buyer still accepts them.
 Do not ask a clarification that an uploaded addendum already answered.
@@ -105,6 +107,8 @@ If EFFECTIVE DATES includes a tender closing date, state that date. Do not say t
 End every sentence cleanly. Do not cut a word in half.
 EFFECTIVE DATES:
 ${effectiveDates || "None extracted."}
+FINAL EVALUATION WEIGHTINGS:
+${(context?.evaluationCriteria ?? []).map((item) => `${item.criterion}: ${item.weighting}${item.supersededBy ? ` (controlled by ${item.supersededBy})` : ""}`).join("\n") || "None extracted."}
 ${profileLine}
 UNREAD DOCUMENTS: ${(context?.unreadDocuments ?? []).join("; ") || "None"}
 PAGES NOT ANALYSED: ${context?.pagesNotAnalysed ?? 0}
@@ -237,7 +241,7 @@ async function callAnthropic(prompt: string): Promise<string> {
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     console.error("Anthropic analysis request failed", response.status, detail);
-    throw new Error("anthropic failed");
+    throw new ProviderRequestError(response.status, detail);
   }
   const data = (await response.json()) as {
     content?: { type: string; text?: string }[];
