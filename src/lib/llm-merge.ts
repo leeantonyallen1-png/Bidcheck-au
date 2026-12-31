@@ -204,13 +204,17 @@ function mergeReturnables(
     const citation = cite("submission", item.quote, item.file, item.page, item.name, item.clause);
     if (!citation) continue;
     if (kept.some((existing) => sameText(existing.name, item.name))) continue;
-    if (obligations.some((obligation) => sameText(obligation.requirement, item.name) && item.requiredStatus === "optional")) continue;
+    const source = `${item.quote} ${citation.excerpt} ${item.description}`;
+    const optional = item.requiredStatus === "optional" || (/\b(?:optional|alternative offer|may submit)\b/i.test(source) && !/\b(?:must|shall|required)\b/i.test(source));
+    const conditional = item.requiredStatus === "conditional" || /\b(?:if applicable|where applicable|if tendering)\b/i.test(source);
+    const requiredStatus = optional ? "optional" : conditional ? "conditional" : item.requiredStatus;
+    if (obligations.some((obligation) => sameText(obligation.requirement, item.name) && requiredStatus === "optional")) continue;
     kept.push({
       id: `ret-${index + 1}`,
       name: item.name,
       description: item.description,
-      required: item.requiredStatus === "required",
-      requiredStatus: item.requiredStatus,
+      required: requiredStatus === "required",
+      requiredStatus,
       stage: item.stage ?? "submission",
       citation,
     });

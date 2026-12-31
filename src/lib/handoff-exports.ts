@@ -52,20 +52,46 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
 
 export function actionChecklistRows(report: AnalysisReport): string[][] {
   const brief = buildDecisionBrief(report);
-  const close = report.dates.find((item) => item.id === "closing")?.value ?? "";
-  const questions = report.dates.find((item) => item.id === "questions")?.value ?? close;
+  const close = report.dates.find((item) => item.id === "closing");
+  const questions = report.dates.find((item) => item.id === "questions");
   const label = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
+  const closeDue = formatActionDue(close);
+  const questionDue = deadlinePassed(questions?.value, report) ? `${closeDue} (internal target; official clarification is closed)` : formatActionDue(questions) || closeDue;
   const rows: Array<[string, string, string, string, string, string, string]> = [
-    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", isoDateFromValue(close), actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.missing.map((item) => [item.title, "Bid manager", "1", isoDateFromValue(questions) || isoDateFromValue(close), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", closeDue, actionDone(item) ? "Done" : overdueLabel(close?.value, report), citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.missing.map((item) => [deadlinePassed(questions?.value, report) ? `${item.title} — price an allowance or take a stated departure` : item.title, "Bid manager", "1", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.preAward.map((item) => [item.title, "Commercial manager", "2", "Before award", actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.postAward.map((item) => [item.title, "Project manager", "3", "Before commencement", "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.commercial.map((item) => [item.title, "Commercial manager", item.status === "high" ? "1" : "2", isoDateFromValue(questions) || isoDateFromValue(close), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.postAward.map((item) => [item.title, "Project manager", "3", postAwardDue(item.title, item.detail), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.commercial.map((item) => [deadlinePassed(questions?.value, report) ? `${item.title} — price an allowance or take a stated departure` : item.title, "Commercial manager", item.status === "high" ? "1" : "2", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
   ];
   return [
     ["Action", "Owner", "Priority", "Due date", "Status", "Source", "Label"],
     ...rows,
   ];
+}
+
+function formatActionDue(item: AnalysisReport["dates"][number] | undefined): string {
+  if (!item) return "";
+  return [isoDateFromValue(item.value), item.time, item.timezone].filter(Boolean).join(" ");
+}
+
+function deadlinePassed(value: string | undefined, report: AnalysisReport): boolean {
+  if (!value) return false;
+  const due = isoDateFromValue(value);
+  const assessment = report.assessmentDate ?? "";
+  return Boolean(due && assessment && due < assessment);
+}
+
+function overdueLabel(value: string | undefined, report: AnalysisReport): string {
+  return deadlinePassed(value, report) ? "Overdue" : "Open";
+}
+
+function postAwardDue(title: string, detail: string): string {
+  const text = `${title} ${detail}`;
+  if (/within \d+ days of award|before contract execution|before award/i.test(text)) return "Before award";
+  if (/payment claim|during the works|monthly/i.test(text)) return "During performance";
+  if (/practical completion|completion/i.test(text)) return "At completion";
+  return "Before commencement";
 }
 
 export function commercialRiskRows(report: AnalysisReport): string[][] {
@@ -151,9 +177,8 @@ export function handoffCalendar(report: AnalysisReport): string {
   return ics.replace("BEGIN:VCALENDAR", `BEGIN:VCALENDAR\nX-WR-CALNAME:${FICTIONAL_SAMPLE_LABEL}`);
 }
 
-function actionDone(item: { title: string; status?: string; detail: string }): boolean {
-  if (item.status !== "pass") return false;
-  return !/\b(?:complete|sign|submit|attach|lodge|prepare)\b/i.test(`${item.title} ${item.detail}`);
+function actionDone(item: { title: string; status?: string; detail: string; evidenceState?: string }): boolean {
+  return item.evidenceState === "verified" || item.evidenceState === "user_completed";
 }
 
 function matrixRow(priority: number, section: string, item: { title: string; status?: string; detail: string; citation: AnalysisReport["compliance"][number]["citation"]; evidence: string }, label: string): string[] {

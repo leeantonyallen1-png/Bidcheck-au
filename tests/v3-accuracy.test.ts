@@ -150,8 +150,8 @@ describe("V3 accuracy defect classes", () => {
     assert.doesNotMatch(ics, /MISSING ADDENDUM/);
     const actions = actionChecklistRows(report);
     const dueIndex = actions[0]?.indexOf("Due date") ?? 2;
-    const due = actions.slice(1).map((row) => row[dueIndex]).find((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)) ?? "";
-    assert.match(due, /^2027-03-25$/);
+    const due = actions.slice(1).map((row) => row[dueIndex]).find((value) => /^2027-03-25\b/.test(value)) ?? "";
+    assert.match(due, /^2027-03-25\b/);
   });
 
   it("does not flag principal-held or if-held insurance as the tenderer's obligation", async () => {

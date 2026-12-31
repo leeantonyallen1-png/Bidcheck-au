@@ -86,10 +86,10 @@ describe("v9 paid-path accuracy", () => {
     });
     const preview = toPreviewReport(previewSource);
     assert.equal(preview.preview, true);
-    assert.match(preview.summary, /Preliminary signal only/);
+    assert.match(preview.summary, /Preliminary preview/);
     assert.doesNotMatch(preview.summary, /\bNO-GO\b/);
     assert.equal(preview.hardBlockerOverride, false);
-    assert.match(preview.previewNote ?? "", /paid analysis verifies every item/);
+    assert.match(preview.previewNote ?? "", /full report/);
     assert.equal(preview.highRedFlagCount, 0);
     assert.equal(preview.returnableScheduleCount, 0);
 
@@ -156,8 +156,8 @@ describe("v9 paid-path accuracy", () => {
     assert.match(closing?.value ?? "", /Thursday/);
     const ics = buildTenderIcs(report, []);
     assert.match(ics, /DTSTART;TZID=Australia\/Perth:20270318T140000/);
-    const due = actionChecklistRows(report).slice(1).map((row) => row[3]).find((value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? ""));
-    assert.equal(due, "2027-03-18");
+    const due = actionChecklistRows(report).slice(1).map((row) => row[3]).find((value) => /^2027-03-18\b/.test(value ?? ""));
+    assert.match(due ?? "", /^2027-03-18\b/);
   });
 
   it("extracts lettered clauses and keeps missing-document names short", async () => {

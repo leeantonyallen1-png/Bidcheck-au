@@ -260,9 +260,10 @@ describe("v8 paid-path accuracy", () => {
       source: "upload",
       includeLlm: false,
     });
-    assert.equal(report.compliance.find((item) => item.id === "wc")?.status, "pass");
+    assert.equal(report.compliance.find((item) => item.id === "wc")?.status, "check");
+    assert.match(report.compliance.find((item) => item.id === "wc")?.detail ?? "", /Profile says current, certificate still to attach/);
     const tally = complianceTally(report);
-    assert.ok(tally.pass >= 1);
+    assert.ok(tally.selfReported >= 1);
     const actions = bidDecisionBrief(report).nextActions.join(" ");
     assert.doesNotMatch(actions, /Diary the mandatory site briefing/);
   });

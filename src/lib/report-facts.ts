@@ -119,6 +119,14 @@ export function plainDecisionReason(reason: string): string {
   return reason.replace(/^(?:NO-GO|CONDITIONAL|GO)\s*:\s*/i, "").trim();
 }
 
+export function supersededDateWording(item: AnalysisReport["dates"][number]): string {
+  const current = shortDateLabel(item.value);
+  const previous = item.supersededValue ? shortDateLabel(item.supersededValue) : "";
+  const changed = item.supersededBy ? ` Changed by ${item.supersededBy}${item.citation?.clause ? ` ${item.citation.clause}` : ""}.` : "";
+  if (!previous) return `Current ${item.label.toLowerCase()}: ${current}.`;
+  return `Current ${item.label.toLowerCase()}: ${current}. Previous ${item.label.toLowerCase()}, no longer applies: ${previous}.${changed}`;
+}
+
 export function briefingStatus(report: AnalysisReport): string {
   const briefing = report.dates.find((item) => item.id === "briefing");
   if (!briefing) return report.preview ? "Unlock full dates" : "Not extracted";
@@ -144,15 +152,29 @@ export function shownCompliance(report: AnalysisReport): AnalysisReport["complia
   return report.compliance.filter((item) => item.findingClass !== "missing_information");
 }
 
-export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number; missingDocuments: number } {
-  const tally = shownCompliance(report).reduce(
-    (counts, item) => {
-      counts[item.status] += 1;
-      return counts;
-    },
-    { pass: 0, check: 0, missing: 0, missingDocuments: 0 },
-  );
-  tally.missingDocuments = report.compliance.filter((item) => item.findingClass === "missing_information").length
+export function canonicalCompliance(report: AnalysisReport): AnalysisReport["compliance"] {
+  const kept: AnalysisReport["compliance"] = [];
+  for (const item of report.compliance) {
+    if (kept.some((existing) => existing.requirement.toLowerCase() === item.requirement.toLowerCase() && existing.findingClass === item.findingClass)) continue;
+    kept.push(item);
+  }
+  return kept;
+}
+
+export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number; missingDocuments: number; optional: number; selfReported: number } {
+  const items = canonicalCompliance(report);
+  const tally = items
+    .filter((item) => item.findingClass !== "missing_information" && item.findingClass !== "desirable")
+    .reduce(
+      (counts, item) => {
+        counts[item.status] += 1;
+        if (item.selfReported) counts.selfReported += 1;
+        return counts;
+      },
+      { pass: 0, check: 0, missing: 0, missingDocuments: 0, optional: 0, selfReported: 0 },
+    );
+  tally.optional = items.filter((item) => item.findingClass === "desirable").length;
+  tally.missingDocuments = items.filter((item) => item.findingClass === "missing_information").length
     || report.missingDocuments?.references.length
     || 0;
   return tally;
@@ -383,14 +405,12 @@ export function bidMeetingSummary(report: AnalysisReport): string {
       close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
     }`,
     closing?.citation ? `Closing source: ${formatCitation(closing.citation, multiFile)}` : null,
-    closing?.supersededValue
-      ? `Superseded by ${closing.supersededBy ?? "addendum"}: ${shortDateLabel(closing.supersededValue)}`
-      : null,
+    closing?.supersededValue ? supersededDateWording(closing) : null,
     closing?.verificationWarning ?? null,
     `High red flags: ${highRedFlagCount(report)} · Total red flags: ${report.redFlagCount}`,
     report.preview
       ? "Full compliance, schedules and AI notes are locked on this preview."
-      : `Compliance: ${tally.pass} pass · ${tally.check} check · ${tally.missing} missing · ${tally.missingDocuments} missing documents`,
+      : `Compliance: ${tally.pass} pass · ${tally.check} check · ${tally.missing} missing compliance items · Missing documents: ${tally.missingDocuments}`,
     "",
     "Key reasons:",
     ...report.reasons.slice(0, 5).map((reason) => `• ${reason}`),

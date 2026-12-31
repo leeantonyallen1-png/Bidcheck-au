@@ -42,7 +42,8 @@ export async function GET(request: Request) {
       updatedAt: row.updated_at,
       verdict: report.hardBlockerOverride ? "NO-GO" : report.verdict,
       score: report.score,
-      closing,
+      preview: Boolean(report.preview),
+      closing: report.preview ? null : closing,
       openReturnables,
     };
   });

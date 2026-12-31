@@ -79,24 +79,42 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
   }
 
   for (const item of schedules) {
-    if (!item.dueDate) continue;
-    const owner = item.owner.trim();
-    events.push(
-      allDayEvent({
-        uid: `${report.id}-${item.id}@bidcheck.au`,
-        stamp,
-        summary: sampleSummary(report, owner ? `${item.name} · ${owner}` : item.name),
-        description: sampleDescription(
-          report,
-          [
-            item.required ? "Required returnable" : "Returnable if applicable",
-            owner ? `Owner: ${owner}` : "Owner not assigned",
-            `Due: ${item.dueDate}`,
-          ].join("\n"),
-        ),
-        date: item.dueDate,
-      }),
-    );
+    if (!item.dueDate || item.requiredStatus === "optional" || item.required === false) continue;
+    const owner = item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : "");
+    const closing = report.dates.find((date) => date.id === "closing");
+    const timedValue = item.dueTime || closing?.time ? `${item.dueDate} ${item.dueTime ?? closing?.time ?? ""} ${item.dueTimezone ?? closing?.timezone ?? ""}` : item.dueDate;
+    const event = item.dueTime || closing?.time
+      ? dateEvent({
+          uid: `${report.id}-${item.id}@bidcheck.au`,
+          stamp,
+          summary: sampleSummary(report, owner ? `${item.name} · ${owner}` : item.name),
+          description: sampleDescription(
+            report,
+            [
+              item.required ? "Required returnable" : "Returnable if applicable",
+              owner ? `Owner: ${owner}` : "Owner not assigned",
+              `Due: ${timedValue}`,
+            ].join("\n"),
+          ),
+          value: timedValue,
+          timezone: item.dueTimezone ?? closing?.timezone ?? report.timezoneLabel,
+          alarmHours: 24,
+        })
+      : allDayEvent({
+          uid: `${report.id}-${item.id}@bidcheck.au`,
+          stamp,
+          summary: sampleSummary(report, owner ? `${item.name} · ${owner}` : item.name),
+          description: sampleDescription(
+            report,
+            [
+              item.required ? "Required returnable" : "Returnable if applicable",
+              owner ? `Owner: ${owner}` : "Owner not assigned",
+              `Due: ${item.dueDate}`,
+            ].join("\n"),
+          ),
+          date: item.dueDate,
+        });
+    if (event) events.push(event);
   }
 
   return foldIcs(

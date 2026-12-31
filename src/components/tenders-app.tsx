@@ -15,6 +15,7 @@ type TenderRow = {
   latestVersion: number;
   verdict: string;
   score: number;
+  preview?: boolean;
   closing: string | null;
   openReturnables: number;
 };
@@ -118,7 +119,7 @@ export function TendersApp() {
             <h2>{tender.title}</h2>
             <p className="muted">{tender.issuer || "Issuer not extracted"}</p>
             <p>
-              <span className={`badge ${tender.verdict}`}>{tender.verdict}</span> {tender.score}/100
+              {tender.preview ? "Preliminary preview - full report not yet unlocked" : <><span className={`badge ${tender.verdict}`}>{tender.verdict}</span> {tender.score}/100</>}
             </p>
             <p className="muted">{tender.closing || "Closing date not extracted"}</p>
             <p className="muted">{tender.openReturnables} open returnable{tender.openReturnables === 1 ? "" : "s"}</p>
