@@ -5,6 +5,8 @@ export type DiffReport = {
   hardBlockers?: string[];
   missingDocuments?: { references?: string[] } | null;
   dates?: Array<{ id: string; value: string }>;
+  compliance?: Array<{ id: string; requirement: string; status: string }>;
+  redFlags?: Array<{ id: string; title: string }>;
 };
 
 export function tenderVersionDiff(previous: DiffReport, next: DiffReport): string {
@@ -38,5 +40,28 @@ export function tenderVersionDiff(previous: DiffReport, next: DiffReport): strin
     );
   }
 
-  return lines.length ? lines.join(" ") : "No change in verdict, score, closing date, hard blockers, or missing documents.";
+  const requirementDiff = listDiff(
+    (previous.compliance ?? []).map((item) => `${item.requirement} (${item.status})`),
+    (next.compliance ?? []).map((item) => `${item.requirement} (${item.status})`),
+  );
+  if (requirementDiff) lines.push(`Requirements changed: ${requirementDiff}.`);
+
+  const commercialDiff = listDiff(
+    (previous.redFlags ?? []).map((item) => item.title),
+    (next.redFlags ?? []).map((item) => item.title),
+  );
+  if (commercialDiff) lines.push(`Commercial terms changed: ${commercialDiff}.`);
+
+  if (prevVerdict !== nextVerdict) lines.push(`Recommendation effect: ${prevVerdict} to ${nextVerdict}.`);
+
+  return lines.length ? lines.join(" ") : "No change in verdict, score, closing date, hard blockers, missing documents, requirements, or commercial terms.";
+}
+
+function listDiff(previous: string[], next: string[]): string {
+  const added = next.filter((item) => !previous.includes(item));
+  const removed = previous.filter((item) => !next.includes(item));
+  const parts = [];
+  if (added.length) parts.push(`added ${added.join(", ")}`);
+  if (removed.length) parts.push(`removed ${removed.join(", ")}`);
+  return parts.join("; ");
 }

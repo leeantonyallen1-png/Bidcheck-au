@@ -20,6 +20,11 @@ export type SavedCompanyProfile = {
   iso45001: boolean;
   iso14001: boolean;
   licencesNotes: string;
+  licences: Array<{ kind: string; number: string; expiry: string }>;
+  prequalifications: string;
+  certifications: string;
+  standardExclusions: string;
+  capacity: string;
 };
 
 export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
@@ -40,18 +45,30 @@ export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
   iso45001: false,
   iso14001: false,
   licencesNotes: "",
+  licences: [],
+  prequalifications: "",
+  certifications: "",
+  standardExclusions: "",
+  capacity: "",
 };
 
-export function companyProfileToAnalysis(profile: SavedCompanyProfile): CompanyProfile {
+export function companyProfileToAnalysis(profile: SavedCompanyProfile, today = new Date().toISOString().slice(0, 10)): CompanyProfile {
+  const expired = (value: string) => Boolean(value && value < today);
+  const licenceHeld = (kind: RegExp) =>
+    (profile.licences ?? []).some((item) => kind.test(item.kind) && item.number.trim() && !expired(item.expiry)) ||
+    (kind.test(profile.licencesNotes) && !profile.licences.length);
   return {
     ...DEFAULT_PROFILE,
     tradeType: profile.trade,
     waBased: profile.waBased,
-    publicLiability: profile.plLimit,
-    professionalIndemnity: profile.piLimit,
-    workersComp: profile.workersComp,
-    iso9001: profile.iso9001,
-    iso45001: profile.iso45001,
+    publicLiability: expired(profile.plExpiry) ? "none" : profile.plLimit,
+    professionalIndemnity: expired(profile.piExpiry) ? "none" : profile.piLimit,
+    workersComp: profile.workersComp && !expired(profile.wcExpiry),
+    iso9001: profile.iso9001 || /iso\s?9001/i.test(profile.certifications),
+    iso45001: profile.iso45001 || /iso\s?45001/i.test(profile.certifications),
+    electricalLicence: licenceHeld(/electrical/i),
+    highRiskWorkLicences: licenceHeld(/high-risk|scaffold|dogging|rigging/i),
+    prequalifications: profile.prequalifications,
   };
 }
 
@@ -72,6 +89,11 @@ export function credentialSummary(profile: SavedCompanyProfile): string {
     `Plant / contract works: ${profile.plantLimit || "Not entered"}`,
     `ISO 9001: ${profile.iso9001 ? "Yes" : "No"} · ISO 45001: ${profile.iso45001 ? "Yes" : "No"} · ISO 14001: ${profile.iso14001 ? "Yes" : "No"}`,
     `Licences: ${profile.licencesNotes || "Not entered"}`,
+    `Licence register: ${profile.licences.length ? profile.licences.map((item) => `${item.kind} ${item.number}${item.expiry ? ` exp ${item.expiry}` : ""}`).join("; ") : "Not entered"}`,
+    `Prequalifications: ${profile.prequalifications || "Not entered"}`,
+    `Certifications: ${profile.certifications || "Not entered"}`,
+    `Standard exclusions: ${profile.standardExclusions || "Not entered"}`,
+    `Capacity: ${profile.capacity || "Not entered"}`,
     "No GST charged — not currently registered for GST · ABN 32 699 029 591",
   ].join("\n");
 }

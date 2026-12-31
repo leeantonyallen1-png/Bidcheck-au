@@ -47,7 +47,7 @@ export function AccountApp() {
       setEmail(data.email);
       setPlan(data.plan);
       if (data.profile) {
-        setProfile(data.profile);
+        setProfile({ ...EMPTY_COMPANY_PROFILE, ...data.profile, licences: data.profile.licences ?? [] });
         cacheAccountProfile(companyProfileToAnalysis(data.profile));
         if (localStorage.getItem("bidcheck_profile_session_override") !== "1") {
           applyAccountProfile(companyProfileToAnalysis(data.profile));
@@ -260,6 +260,13 @@ export function AccountApp() {
               <ExpiryField label="WC expiry date" value={profile.wcExpiry} onChange={(wcExpiry) => setProfile({ ...profile, wcExpiry })} />
               <label>Plant / contract works<input value={profile.plantLimit} onChange={(event) => setProfile({ ...profile, plantLimit: event.target.value })} /></label>
               <label>Licences<textarea value={profile.licencesNotes} onChange={(event) => setProfile({ ...profile, licencesNotes: event.target.value })} /></label>
+              <label>Licence kind<input value={profile.licences[0]?.kind ?? ""} onChange={(event) => setProfile({ ...profile, licences: [{ kind: event.target.value, number: profile.licences[0]?.number ?? "", expiry: profile.licences[0]?.expiry ?? "" }] })} /></label>
+              <label>Licence number<input value={profile.licences[0]?.number ?? ""} onChange={(event) => setProfile({ ...profile, licences: [{ kind: profile.licences[0]?.kind ?? "", number: event.target.value, expiry: profile.licences[0]?.expiry ?? "" }] })} /></label>
+              <ExpiryField label="Licence expiry" value={profile.licences[0]?.expiry ?? ""} onChange={(expiry) => setProfile({ ...profile, licences: [{ kind: profile.licences[0]?.kind ?? "", number: profile.licences[0]?.number ?? "", expiry }] })} />
+              <label>Prequalifications<input value={profile.prequalifications} onChange={(event) => setProfile({ ...profile, prequalifications: event.target.value })} /></label>
+              <label>Certifications<input value={profile.certifications} onChange={(event) => setProfile({ ...profile, certifications: event.target.value })} /></label>
+              <label>Standard exclusions<textarea value={profile.standardExclusions} onChange={(event) => setProfile({ ...profile, standardExclusions: event.target.value })} /></label>
+              <label>Capacity<input value={profile.capacity} onChange={(event) => setProfile({ ...profile, capacity: event.target.value })} /></label>
               <label className="check-line"><input type="checkbox" checked={profile.iso9001} onChange={(event) => setProfile({ ...profile, iso9001: event.target.checked })} /> ISO 9001</label>
               <label className="check-line"><input type="checkbox" checked={profile.iso45001} onChange={(event) => setProfile({ ...profile, iso45001: event.target.checked })} /> ISO 45001</label>
               <label className="check-line"><input type="checkbox" checked={profile.iso14001} onChange={(event) => setProfile({ ...profile, iso14001: event.target.checked })} /> ISO 14001</label>

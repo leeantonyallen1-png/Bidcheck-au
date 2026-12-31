@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { persistReport } from "@/lib/profile-storage";
 import type { AnalysisReport } from "@/lib/types";
+import { actionProgress, seedActions, type TrackedAction } from "@/lib/action-tracking";
+import { buildDecisionBrief } from "@/lib/decision-brief";
 
 type TenderRow = {
   id: string;
@@ -22,6 +24,7 @@ export function TendersApp() {
   const [tenders, setTenders] = useState<TenderRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [actions, setActions] = useState<Record<string, TrackedAction[]>>({});
 
   async function load() {
     const me = await fetch("/api/auth/me").then((response) => response.json());
@@ -94,6 +97,9 @@ export function TendersApp() {
         Raw RFT PDFs are processed in memory and never stored. Only your structured tender briefs and checklist progress are saved here until you delete them.
       </p>
       <p className="muted">
+        To compare an addendum, upload the earlier pack together with the new addendum. BidCheck does not keep the PDFs, so the comparison uses the newly uploaded files and the previously saved brief.
+      </p>
+      <p className="muted">
         Weekly WA Tender Alerts are included with A$99/mo Unlimited. Set regions and trade focus on <Link href="/account">Account</Link>.
       </p>
       {message ? <div className="ok">{message}</div> : null}
@@ -116,6 +122,13 @@ export function TendersApp() {
             </p>
             <p className="muted">{tender.closing || "Closing date not extracted"}</p>
             <p className="muted">{tender.openReturnables} open returnable{tender.openReturnables === 1 ? "" : "s"}</p>
+            <p className="muted">Verified from uploaded documents where a citation exists. Portal notices and addenda not uploaded require a manual portal check.</p>
+            <ActionPanel
+              tenderId={tender.id}
+              actions={actions[tender.id] ?? []}
+              onLoad={() => void loadActions(tender.id)}
+              onChange={(next) => setActions((current) => ({ ...current, [tender.id]: next }))}
+            />
             <div className="guide-actions">
               <button className="btn btn-primary" type="button" onClick={() => void openReport(tender.id)}>Open Report</button>
               <label className="btn btn-secondary">
@@ -133,6 +146,95 @@ export function TendersApp() {
           </article>
         ))}
       </div>
+    </div>
+  );
+
+  async function loadActions(id: string) {
+    const response = await fetch(`/api/tenders/${id}`);
+    const data = await response.json();
+    if (!response.ok) {
+      setError(data.error || "Could not load actions.");
+      return;
+    }
+    const report = data.report as AnalysisReport;
+    const brief = buildDecisionBrief(report);
+    const saved = (data.checklist?.actions ?? {}) as Record<string, Partial<TrackedAction>>;
+    setActions((current) => ({
+      ...current,
+      [id]: seedActions(
+        [...brief.mandatory, ...brief.missing, ...brief.preAward].map((item) => ({ id: item.id, title: item.title })),
+        saved,
+      ),
+    }));
+  }
+}
+
+function ActionPanel({
+  tenderId,
+  actions,
+  onLoad,
+  onChange,
+}: {
+  tenderId: string;
+  actions: TrackedAction[];
+  onLoad: () => void;
+  onChange: (actions: TrackedAction[]) => void;
+}) {
+  const progress = actionProgress(actions);
+  async function save(next: TrackedAction[]) {
+    onChange(next);
+    const payload = Object.fromEntries(next.map((item) => [item.id, { owner: item.owner, status: item.status, note: item.note }]));
+    await fetch(`/api/tenders/${tenderId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ checklist: { actions: payload } }),
+    });
+  }
+  if (!actions.length) {
+    return (
+      <button className="btn btn-line" type="button" onClick={onLoad}>
+        Track actions
+      </button>
+    );
+  }
+  return (
+    <div className="action-track">
+      <p>{progress.label}</p>
+      <progress max={progress.total || 1} value={progress.done} />
+      {actions.map((action) => (
+        <div key={action.id} className="action-row">
+          <strong>{action.title}</strong>
+          <input
+            aria-label={`Owner for ${action.title}`}
+            placeholder="Owner name or email"
+            value={action.owner}
+            onChange={(event) => onChange(actions.map((item) => (item.id === action.id ? { ...item, owner: event.target.value } : item)))}
+            onBlur={() => void save(actions)}
+          />
+          <select
+            aria-label={`Status for ${action.title}`}
+            value={action.status}
+            onChange={(event) => {
+              const next = actions.map((item) =>
+                item.id === action.id ? { ...item, status: event.target.value as TrackedAction["status"] } : item,
+              );
+              void save(next);
+            }}
+          >
+            <option value="open">Open</option>
+            <option value="in_progress">In progress</option>
+            <option value="resolved">Resolved</option>
+            <option value="not_applicable">Not applicable</option>
+          </select>
+          <input
+            aria-label={`Note for ${action.title}`}
+            placeholder="Note"
+            value={action.note}
+            onChange={(event) => onChange(actions.map((item) => (item.id === action.id ? { ...item, note: event.target.value } : item)))}
+            onBlur={() => void save(actions)}
+          />
+        </div>
+      ))}
     </div>
   );
 }

@@ -115,9 +115,10 @@ export async function loadCompanyProfile(userId: string): Promise<SavedCompanyPr
     iso_45001: boolean | null;
     iso_14001: boolean | null;
     licences_notes: string | null;
+    profile_json: Partial<SavedCompanyProfile> | null;
   }>(
     `SELECT company_name, abn, acn, trade, wa_based, state, pl_limit, pl_expiry::text, pi_limit, pi_expiry::text,
-            workers_comp, wc_expiry::text, plant_limit, iso_9001, iso_45001, iso_14001, licences_notes
+            workers_comp, wc_expiry::text, plant_limit, iso_9001, iso_45001, iso_14001, licences_notes, profile_json
      FROM company_profiles WHERE user_id = $1`,
     [userId],
   );
@@ -141,6 +142,11 @@ export async function loadCompanyProfile(userId: string): Promise<SavedCompanyPr
     iso45001: Boolean(row.iso_45001),
     iso14001: Boolean(row.iso_14001),
     licencesNotes: row.licences_notes ?? "",
+    licences: Array.isArray(row.profile_json?.licences) ? row.profile_json.licences : [],
+    prequalifications: row.profile_json?.prequalifications ?? "",
+    certifications: row.profile_json?.certifications ?? "",
+    standardExclusions: row.profile_json?.standardExclusions ?? "",
+    capacity: row.profile_json?.capacity ?? "",
   };
 }
 

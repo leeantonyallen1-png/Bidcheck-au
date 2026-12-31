@@ -82,6 +82,17 @@ function sanitizeCompanyProfile(input: Partial<SavedCompanyProfile> | null): Sav
     iso45001: Boolean(next.iso45001),
     iso14001: Boolean(next.iso14001),
     licencesNotes: String(next.licencesNotes ?? "").slice(0, 500),
+    licences: Array.isArray(next.licences)
+      ? next.licences.slice(0, 12).map((item) => ({
+          kind: String(item?.kind ?? "").slice(0, 80),
+          number: String(item?.number ?? "").slice(0, 40),
+          expiry: dateOrEmpty(item?.expiry),
+        }))
+      : [],
+    prequalifications: String(next.prequalifications ?? "").slice(0, 400),
+    certifications: String(next.certifications ?? "").slice(0, 400),
+    standardExclusions: String(next.standardExclusions ?? "").slice(0, 400),
+    capacity: String(next.capacity ?? "").slice(0, 200),
   };
 }
 

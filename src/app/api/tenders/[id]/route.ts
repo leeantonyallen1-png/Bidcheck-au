@@ -51,7 +51,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     [id, user.id],
   );
   if (!owned?.rows[0]) return NextResponse.json({ error: "Tender not found." }, { status: 404 });
-  const body = (await request.json().catch(() => null)) as { checklist?: unknown; verification?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { checklist?: Record<string, unknown>; verification?: unknown } | null;
+  const current = await query<{ checklist_json: Record<string, unknown> | null }>(
+    "SELECT checklist_json FROM tender_versions WHERE tender_id = $1 AND version_number = $2",
+    [id, owned.rows[0].latest_version],
+  );
+  const merged = body?.checklist ? { ...(current?.rows[0]?.checklist_json ?? {}), ...body.checklist } : null;
   await query(
     `UPDATE tender_versions
      SET checklist_json = COALESCE($3::jsonb, checklist_json),
@@ -60,7 +65,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     [
       id,
       owned.rows[0].latest_version,
-      body?.checklist ? JSON.stringify(body.checklist) : null,
+      merged ? JSON.stringify(merged) : null,
       body?.verification ? JSON.stringify(body.verification) : null,
     ],
   );
