@@ -1,6 +1,6 @@
 import { extractEvaluationCriteria } from "./evaluation";
 import { normaliseDateParts } from "./normalised-date";
-import { acceptablePrincipal, parseAuDate, type ParsedTender } from "./parser";
+import { acceptablePrincipal, finaliseTitle, parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
 import { applyReconciledEvaluation } from "./reconcile";
@@ -137,7 +137,7 @@ function applyMetadata(
     return field.value;
   };
   const title = verified(extraction.metadata.tenderTitle, extraction.tenderTitle || parsed.tenderTitle);
-  if (title) parsed.tenderTitle = title;
+  if (title) parsed.tenderTitle = finaliseTitle(title);
   const reference = verified(extraction.metadata.reference, extraction.reference || parsed.reference || "");
   if (reference) parsed.reference = reference;
   const issuer = verified(extraction.metadata.issuingOrganisation, extraction.issuingOrganisation || extraction.principal);
@@ -311,7 +311,7 @@ function mergeDates(
       id,
       label,
       value: normalised.display || extracted.effective,
-      timezone: normalised.timezone ?? extracted.timezone ?? rule?.timezone ?? null,
+      timezone: normalised.time ? normalised.timezone ?? extracted.timezone ?? rule?.timezone ?? null : null,
       date: normalised.date,
       time: normalised.time,
       mandatory: extracted.mandatory ?? (id === "closing" || (id === "briefing" && /mandatory/i.test(extracted.quote))),
@@ -337,7 +337,7 @@ function mergeDates(
       id,
       label: extra.label,
       value: normalised.display || extra.effective,
-      timezone: normalised.timezone ?? extra.timezone ?? null,
+      timezone: normalised.time ? normalised.timezone ?? extra.timezone ?? null : null,
       date: normalised.date,
       time: normalised.time,
       mandatory: extra.mandatory ?? false,
