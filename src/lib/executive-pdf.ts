@@ -108,7 +108,7 @@ export async function buildExecutivePdf(
   if (report.briefing) {
     writer.section("Estimator briefing notes");
     if (report.briefing.clarificationQuestions.length) {
-      writer.muted("Tenderlink clarification questions");
+      writer.muted(report.tenderPortal ? `${report.tenderPortal} clarification questions` : "Clarification questions for the buyer's tender portal");
       report.briefing.clarificationQuestions.forEach((question, index) => {
         writer.paragraph(`${index + 1}. ${question}`);
       });

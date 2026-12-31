@@ -178,6 +178,7 @@ export type AnalysisReport = {
   evaluationCriteria?: EvaluationCriterion[];
   assessmentDate?: string;
   jurisdiction?: string | null;
+  tenderPortal?: string | null;
   disclaimer: string;
 };
 

@@ -1,6 +1,7 @@
 import { enrichWithLlm, pagesNotAnalysed, takeLastLlmUsage } from "./llm";
 import { mergeStructuredExtraction, missingFromExtraction } from "./llm-merge";
 import { extractStructured, takeStructuredUsage } from "./structured-extract";
+import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
 import { parseTender } from "./parser";
 import { extractPdfPages, PdfExtractError } from "./pdf-extract";
@@ -119,6 +120,7 @@ export async function analysePdfPack(options: {
     pagesNotAnalysed: omitted,
     unreadPages,
   });
+  report.tenderPortal = detectTenderPortal(pages.map((page) => page.text).join("\n"));
   if (reducedAccuracy) {
     report.summary = `Reduced accuracy mode. ${report.summary}`;
     report.reasons = ["Reduced accuracy mode: the structured model call failed, so the rule-based parser was used.", ...report.reasons];

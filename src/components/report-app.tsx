@@ -674,7 +674,7 @@ export function ReportApp({
           <p>{report.briefing.summary}</p>
           {report.briefing.clarificationQuestions.length ? (
             <>
-              <h3>Tenderlink clarification questions</h3>
+              <h3>{report.tenderPortal ? `${report.tenderPortal} clarification questions` : "Clarification questions for the buyer's tender portal"}</h3>
               <ol>
                 {report.briefing.clarificationQuestions.map((question) => (
                   <li key={question}>{question}</li>

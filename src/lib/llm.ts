@@ -88,7 +88,7 @@ export async function enrichWithLlm(pages: PageText[], context?: LlmContext): Pr
   const prompt = `You are assisting Australian construction estimators reviewing a Request for Tender.
 Read the extracted RFT excerpts and return JSON only, with keys:
 - summary: 3-5 sentence executive commercial summary covering scope, close, eligibility and bid risk
-- clarificationQuestions: array of exactly 3 Tenderlink / principal clarification questions an estimator should ask
+- clarificationQuestions: array of exactly 3 clarification questions for the portal named in the documents, or for the buyer's tender portal if none is named
 - takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
 Use the EFFECTIVE DATES below. Addendum dates override conflicting base-document dates.
 Do not tell the estimator to attend a site visit if the profile says the visit was attended.

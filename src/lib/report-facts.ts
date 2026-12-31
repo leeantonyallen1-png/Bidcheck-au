@@ -1,3 +1,4 @@
+import { portalLabel } from "./tender-portal";
 import type { AnalysisReport } from "./types";
 
 const MONTHS: Record<string, number> = {
@@ -224,7 +225,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   }
   if (questions) {
     nextActions.push(
-      `Submit Tenderlink clarification questions before the Q&A cutoff: ${shortDateLabel(questions.value)}${
+      `Submit clarification questions through ${portalLabel(report.tenderPortal)} before the Q&A cutoff: ${shortDateLabel(questions.value)}${
         questions.timezone ? ` · ${questions.timezone}` : ""
       }.`,
     );
