@@ -44,6 +44,7 @@ export async function loadMetrics() {
             COALESCE(SUM(latest_version),0)::text AS versions
      FROM tenders`,
   );
+  const supportRows = await query<{ count: string }>(`SELECT COUNT(*)::text AS count FROM support_contact_events`);
   const starts = counts.challenge_start ?? 0;
   const completes = counts.challenge_complete ?? 0;
   return {
@@ -61,7 +62,7 @@ export async function loadMetrics() {
     inputTokens: Number(usage?.rows[0]?.input_tokens ?? 0),
     outputTokens: Number(usage?.rows[0]?.output_tokens ?? 0),
     estimatedCostUsd: Number(usage?.rows[0]?.cost ?? 0),
-    supportContacts: counts.support_contact ?? 0,
+    supportContacts: Number(supportRows?.rows[0]?.count ?? 0) + (counts.support_contact ?? 0),
     eventCounts: counts,
   };
 }

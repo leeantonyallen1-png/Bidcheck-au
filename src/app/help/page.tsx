@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { HelpSupportForm } from "@/components/help-support-form";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
 const TITLE = "Help — BidCheck AU";
@@ -48,6 +49,7 @@ export default function HelpPage() {
         <p>
           Email <a href="mailto:support@bidcheck.au">support@bidcheck.au</a> for exceptions. Support email is handled by a person.
         </p>
+        <HelpSupportForm />
         <p>No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
       </article>
       <SiteFooter />

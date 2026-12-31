@@ -2047,6 +2047,19 @@ html[data-sample-ready="1"] .sample-report-body {
   font-size: 0.92rem;
 }
 
+.help-support {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.help-support textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
 .register-block {
   grid-column: 1 / -1;
   display: grid;
