@@ -343,7 +343,7 @@ function clipTitle(value: string): string {
   if (value.length <= 140) return value;
   const slice = value.slice(0, 140);
   const space = slice.lastIndexOf(" ");
-  return (space > 48 ? slice.slice(0, space) : slice).trim();
+  return (space > 0 ? slice.slice(0, space) : slice).trim();
 }
 
 function extractPrincipal(pages: PageText[], text: string): string {
@@ -1094,6 +1094,7 @@ function mergeObligationSchedules(schedules: ScheduleItem[], obligations: Extrac
       id: `sch-ob-${next.length + 1}`,
       name: item.requirement,
       required: true,
+      requiredStatus: "required",
       citation: item.citation,
     });
   }
@@ -1136,6 +1137,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
       id: `sch-${nextScheduleId++}`,
       name: cleaned,
       required,
+      requiredStatus: required ? "required" : "conditional",
       citation: { page, clause: null, excerpt, fileName: fileName ?? null },
     });
   };
@@ -1221,6 +1223,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
         id: "sch-1",
         name: "Returnable schedules listed in the RFT — confirm each form before lodgement",
         required: true,
+        requiredStatus: "required",
         citation: fallback,
       });
     }

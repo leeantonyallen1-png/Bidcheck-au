@@ -62,7 +62,7 @@ export type CompanyProfile = {
 
 export type ComplianceStatus = "pass" | "check" | "missing";
 
-export type FindingClass = "hard_blocker" | "pre_award" | "post_award" | "desirable" | "commercial" | "missing_information";
+export type FindingClass = "hard_blocker" | "pre_award" | "post_award" | "desirable" | "commercial" | "missing_information" | "unconfirmed_information";
 
 export type Verdict = "GO" | "CONDITIONAL" | "NO-GO";
 
@@ -110,8 +110,11 @@ export type ComplianceItem = {
   selfReported?: boolean;
   profileCheck?: ProfileCheck;
   evidenceState?: "unverified" | "self_reported" | "verified" | "user_completed";
-  coverageComparison?: "meets" | "insufficient" | "unknown";
+  coverageComparison?: "meets" | "below" | "insufficient" | "unknown";
   kind?: "registration_required" | "site_attendance" | "attendance_evidence" | "document";
+  attendanceReported?: boolean;
+  currentAction?: string | null;
+  carriedBy?: string | null;
 };
 
 export type ScheduleItem = {
@@ -207,6 +210,9 @@ export type AnalysisReport = {
   previewNote?: string | null;
   paidAnalysisNote?: string | null;
   siteVisitAttended?: boolean;
+  onRequestDocuments?: string[];
+  calendarOmittedReturnables?: string[];
+  profileMeetsEvidenceOutstanding?: number;
   disclaimer: string;
 };
 
@@ -268,6 +274,7 @@ export const FINDING_CLASS_LABEL: Record<FindingClass, string> = {
   desirable: "Desirable / Qualitative",
   commercial: "Commercial Risk",
   missing_information: "Missing Information",
+  unconfirmed_information: "Unconfirmed information",
   post_award: "Post-award / pre-commencement",
 };
 

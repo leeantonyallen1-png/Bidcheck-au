@@ -3,6 +3,7 @@ import { normaliseDateParts } from "./normalised-date";
 import { parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
+import { obligationKind } from "./requirement-extract";
 import type { Citation, DateItem, PageText, RedFlag, ScheduleItem } from "./types";
 
 type MergeStats = { returned: number; verified: number; relocated: number; discarded: number };
@@ -166,11 +167,7 @@ function verifiedItems(
       findingClass: stageToFinding(reconcileStage(item, findingClass)),
       citation,
       profileCheck: item.profileCheck ?? "document",
-      kind: (/intention to tender|register(?:ing)? (?:an )?intention|registration required to receive addenda/i.test(`${item.text} ${item.quote}`)
-        ? "registration_required"
-        : /site visit|site briefing|attendance register/i.test(`${item.text} ${item.quote}`)
-          ? "site_attendance"
-          : "document") as "registration_required" | "site_attendance" | "document",
+      kind: obligationKind(`${item.text} ${item.quote}`),
     }];
   });
 }
@@ -209,8 +206,10 @@ function mergeReturnables(
     const citation = cite("submission", item.quote, item.file, item.page, item.name, item.clause);
     if (!citation) continue;
     if (kept.some((existing) => sameText(existing.name, item.name))) continue;
-    const requiredStatus = classifyReturnable(`${item.name}. ${item.quote}. ${citation.excerpt}. ${item.description}`, item.requiredStatus);
-    if (obligations.some((obligation) => sameText(obligation.requirement, item.name) && requiredStatus === "optional")) continue;
+    const matched = obligations.find((obligation) => sameDocument(obligation.requirement, item.name));
+    let requiredStatus = classifyReturnable(`${item.name}. ${item.quote}. ${citation.excerpt}. ${item.description}`, item.requiredStatus, item.name);
+    if (matched?.findingClass === "hard_blocker") requiredStatus = "required";
+    if (matched && requiredStatus === "optional") continue;
     kept.push({
       id: `ret-${index + 1}`,
       name: item.name,
@@ -224,17 +223,49 @@ function mergeReturnables(
   return kept;
 }
 
-export function classifyReturnable(source: string, declared?: ScheduleItem["requiredStatus"]): NonNullable<ScheduleItem["requiredStatus"]> {
-  const sentences = source.split(/(?<=[.;])\s+/);
-  const optionalSentence = sentences.some((sentence) =>
-    /\b(?:optional|alternative offer|alternative tender|may submit|may be submitted)\b/i.test(sentence) &&
-    !/\b(?:not optional|mandatory)\b/i.test(sentence),
+export function classifyReturnable(
+  source: string,
+  declared?: ScheduleItem["requiredStatus"],
+  documentName?: string,
+): NonNullable<ScheduleItem["requiredStatus"]> {
+  const sentences = source.split(/(?<=[.;])\s+/).map((sentence) => sentence.trim()).filter(Boolean);
+  const documentSentences = sentences.filter((sentence) => refersToDocument(sentence, documentName) || sentences.length <= 3);
+  const subsectionOnly = (sentence: string) =>
+    /\b(?:line item|subsection|optional part|optional line|where included|if included|if the tenderer includes)\b/i.test(sentence);
+  const unconditional = documentSentences.some(
+    (sentence) =>
+      !subsectionOnly(sentence) &&
+      /\b(?:must|shall|is required|are required|mandatory)\b/i.test(sentence) &&
+      /\b(?:submit|submitted|lodge|lodged|return|returned|include with|with the tender|must be submitted)\b/i.test(sentence) &&
+      !/\b(?:optional|alternative offer|alternative tender|may submit|may be submitted|if applicable|where applicable)\b/i.test(sentence),
   );
-  if (optionalSentence || declared === "optional") return "optional";
-  if (declared === "conditional" || sentences.some((sentence) => /\b(?:if applicable|where applicable|if tendering|if the tenderer chooses)\b/i.test(sentence))) {
-    return "conditional";
-  }
+  if (unconditional) return "required";
+  const optionalDocument = documentSentences.some(
+    (sentence) =>
+      !subsectionOnly(sentence) &&
+      /\b(?:optional|alternative offer|alternative tender|may submit|may be submitted)\b/i.test(sentence) &&
+      !/\b(?:not optional|mandatory)\b/i.test(sentence),
+  );
+  if (optionalDocument) return "optional";
+  const conditionalDocument = documentSentences.some(
+    (sentence) =>
+      !subsectionOnly(sentence) &&
+      /\b(?:if applicable|where applicable|if tendering|if the tenderer chooses)\b/i.test(sentence),
+  );
+  if (conditionalDocument) return "conditional";
+  if (declared === "optional" || declared === "conditional") return declared;
   return declared ?? "required";
+}
+
+function refersToDocument(sentence: string, documentName?: string): boolean {
+  if (!documentName) return true;
+  const tokens = documentName.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((token) => token.length > 2);
+  const lower = sentence.toLowerCase();
+  return tokens.some((token) => lower.includes(token));
+}
+
+function sameDocument(left: string, right: string): boolean {
+  return sameText(left, right) || tokenOverlap(left, right) >= 0.6;
 }
 
 function mergeDates(

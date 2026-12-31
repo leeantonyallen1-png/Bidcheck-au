@@ -79,7 +79,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
   }
 
   for (const item of schedules) {
-    if (!item.dueDate || item.requiredStatus === "optional" || item.required === false) continue;
+    if (!item.dueDate || item.requiredStatus === "optional") continue;
     const owner = item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : "");
     const closing = report.dates.find((date) => date.id === "closing");
     const timedValue = item.dueTime || closing?.time ? `${item.dueDate} ${item.dueTime ?? closing?.time ?? ""} ${item.dueTimezone ?? closing?.timezone ?? ""}` : item.dueDate;
@@ -91,7 +91,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
           description: sampleDescription(
             report,
             [
-              item.required ? "Required returnable" : "Returnable if applicable",
+              item.requiredStatus === "conditional" ? "Conditional returnable" : item.required ? "Required returnable" : "Returnable if applicable",
               owner ? `Owner: ${owner}` : "Owner not assigned",
               `Due: ${timedValue}`,
             ].join("\n"),
@@ -107,7 +107,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
           description: sampleDescription(
             report,
             [
-              item.required ? "Required returnable" : "Returnable if applicable",
+              item.requiredStatus === "conditional" ? "Conditional returnable" : item.required ? "Required returnable" : "Returnable if applicable",
               owner ? `Owner: ${owner}` : "Owner not assigned",
               `Due: ${item.dueDate}`,
             ].join("\n"),

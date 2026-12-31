@@ -1646,6 +1646,12 @@ html[data-sample-ready="1"] .sample-report-body {
   color: var(--cond);
 }
 
+.finding-badge.unconfirmed_information,
+.finding-badge.missing_information {
+  background: #f8fafc;
+  color: var(--muted);
+}
+
 .anaxa-actions {
   display: flex;
   flex-wrap: wrap;

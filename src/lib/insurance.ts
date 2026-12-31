@@ -1,0 +1,115 @@
+import { profileLiabilityMillions } from "./parser";
+import type { CompanyProfile, PageText, PiLevel } from "./types";
+
+function profilePiMillions(level: PiLevel): number {
+  if (level === "10m") return 10;
+  if (level === "5m") return 5;
+  if (level === "2m") return 2;
+  return 0;
+}
+
+export type InsuranceType =
+  | "public liability"
+  | "workers compensation"
+  | "professional indemnity"
+  | "contract works"
+  | "motor vehicle";
+
+export type CoverageState = "meets" | "below" | "unknown";
+
+export type InsuranceResponsibility = {
+  type: InsuranceType;
+  party: "principal" | "head contractor" | "tenderer";
+  statement: string;
+};
+
+const TYPE_PATTERNS: Array<{ type: InsuranceType; pattern: RegExp }> = [
+  { type: "public liability", pattern: /public liability/i },
+  { type: "workers compensation", pattern: /workers['’]?\s*compensation/i },
+  { type: "professional indemnity", pattern: /professional indemnity/i },
+  { type: "contract works", pattern: /contract works/i },
+  { type: "motor vehicle", pattern: /motor vehicle|mobile plant/i },
+];
+
+export function insuranceTypesOf(value: string): InsuranceType[] {
+  return TYPE_PATTERNS.filter((item) => item.pattern.test(value)).map((item) => item.type);
+}
+
+export function otherPartyHolds(value: string): boolean {
+  return /held by the principal|maintained by the principal|carried by the principal|principal(?:'s| is to| shall| will| maintains| holds| carries)|head contractor(?:'s| is to| shall| will| maintains| holds| carries)|not required to arrange|tenderer is not required|not required of the tenderer/i.test(
+    value,
+  );
+}
+
+export function otherPartyName(value: string): "principal" | "head contractor" | null {
+  if (/head contractor/i.test(value) && otherPartyHolds(value)) return "head contractor";
+  if (/principal/i.test(value) && otherPartyHolds(value)) return "principal";
+  return otherPartyHolds(value) ? "principal" : null;
+}
+
+export function collectInsuranceResponsibility(pages: PageText[]): InsuranceResponsibility[] {
+  const found: InsuranceResponsibility[] = [];
+  for (const page of pages) {
+    const sentences = page.text.replace(/\s*\n\s*/g, " ").split(/(?<=[.;])\s+/);
+    for (const sentence of sentences) {
+      const types = insuranceTypesOf(sentence);
+      if (!types.length) continue;
+      const party = otherPartyName(sentence);
+      if (!party) continue;
+      for (const type of types) {
+        if (found.some((item) => item.type === type && item.party === party)) continue;
+        found.push({ type, party, statement: sentence.trim() });
+      }
+    }
+  }
+  return found;
+}
+
+export function carriedByOtherParty(type: InsuranceType, pages: PageText[], extra = ""): InsuranceResponsibility | null {
+  if (otherPartyHolds(extra) && insuranceTypesOf(extra).includes(type)) {
+    const party = otherPartyName(extra);
+    return { type, party: party === "head contractor" ? "head contractor" : "principal", statement: extra };
+  }
+  return collectInsuranceResponsibility(pages).find((item) => item.type === type) ?? null;
+}
+
+export function clauseImposesOnTenderer(requirement: string, excerpt: string, type: InsuranceType): boolean {
+  const clause = `${requirement} ${excerpt}`;
+  if (!insuranceTypesOf(clause).includes(type) && !insuranceTypesOf(requirement).includes(type)) return false;
+  if (!insuranceTypesOf(excerpt).includes(type) && !insuranceTypesOf(requirement).includes(type)) return false;
+  if (otherPartyHolds(clause)) return false;
+  return (
+    insuranceTypesOf(requirement).includes(type) &&
+    (insuranceTypesOf(excerpt).includes(type) || /insurance|certificate|cover/i.test(excerpt))
+  );
+}
+
+export function coverageState(type: InsuranceType, profile: CompanyProfile, text: string): CoverageState {
+  const threshold = Number(text.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? "");
+  if (type === "public liability") {
+    if (profile.profileUnknown || profile.publicLiability === "unknown") return "unknown";
+    if (!Number.isFinite(threshold) || threshold <= 0) return profileLiabilityMillions(profile) > 0 ? "meets" : "below";
+    return profileLiabilityMillions(profile) >= threshold ? "meets" : "below";
+  }
+  if (type === "workers compensation") {
+    if (profile.profileUnknown || profile.workersCompStatus === "unknown") return "unknown";
+    return profile.workersComp || profile.workersCompStatus === "yes" ? "meets" : "below";
+  }
+  if (type === "professional indemnity") {
+    if (profile.profileUnknown || profile.professionalIndemnity === "unknown") return "unknown";
+    if (!Number.isFinite(threshold) || threshold <= 0) return profilePiMillions(profile.professionalIndemnity) > 0 ? "meets" : "unknown";
+    return profilePiMillions(profile.professionalIndemnity) >= threshold ? "meets" : "below";
+  }
+  if (type === "motor vehicle") {
+    if (profile.profileUnknown || profile.motorVehiclePlantStatus === "unknown") return "unknown";
+    if (!profile.motorVehiclePlant || /^unknown$/i.test(profile.motorVehiclePlant)) return "unknown";
+    return "meets";
+  }
+  return "unknown";
+}
+
+export function coverageLabel(state: CoverageState): string {
+  if (state === "meets") return "meets";
+  if (state === "below") return "below requirement";
+  return "unknown";
+}
