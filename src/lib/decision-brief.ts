@@ -67,10 +67,10 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
 
   const reasons: DecisionItem[] = report.reasons.slice(0, 8).map((reason, index) => {
     const citation =
-      report.hardBlockers[index] != null
-        ? report.compliance.find((item) => reason.includes(item.requirement))?.citation ?? null
-        : report.dates.find((item) => item.id === "closing")?.citation ?? null;
-    return toItem(`reason-${index}`, report.verdict, reason, report.verdict, citation, citation ? "verified" : "manual");
+      report.compliance.find((item) => reason.includes(item.requirement))?.citation ??
+      report.redFlags.find((item) => reason.includes(item.title))?.citation ??
+      ( /closing|close/i.test(reason) ? report.dates.find((item) => item.id === "closing")?.citation ?? null : null);
+    return toItem(`reason-${index}`, "Reason", reason, report.verdict, citation, citation ? "verified" : "manual");
   });
 
   let verdict = report.verdict;

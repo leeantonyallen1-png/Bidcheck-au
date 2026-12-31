@@ -2047,6 +2047,19 @@ html[data-sample-ready="1"] .sample-report-body {
   font-size: 0.92rem;
 }
 
+.decision-brief {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.decision-list {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
 @media (max-width: 860px) {
   .challenge-packs,
   .challenge-layout {
