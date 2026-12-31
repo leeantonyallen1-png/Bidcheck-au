@@ -7,14 +7,14 @@ const REFERENCE_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "Volume 2", pattern: /\bVolume\s*(?:2|II|Two)\b[^.\n]{0,40}(?:issued separately|not bound|separate|attached)/gi },
   {
     label: "Attachment",
-    pattern: /\b(?:Attachment|Annexure|Appendix)\s+(?:[A-Z]|\d{1,2})\b(?:\s+(?:and|of|the|[A-Z][A-Za-z]+)){0,6}/gi,
+    pattern: /\b(?:Attachment|Annexure|Appendix)\s+(?:[A-Z]|\d{1,2})\b(?:\s+[A-Z][A-Za-z]+){0,6}[^.\n]{0,40}(?:issued separately|not bound|not attached|to be issued|available separately|not included|has not yet been issued|not yet been issued|not yet issued|available on request)/gi,
   },
   {
     label: "Drawing",
     pattern: /\b(?:Drawing|Dwg)\s*[A-Z]?\-?\d{1,4}[A-Z]?\b[^.\n]{0,80}(?:issued separately|not bound|attached separately|not yet issued|to be issued)/gi,
   },
-  { label: "Head Contract", pattern: /\bHead Contract\b/gi },
-  { label: "Principal's Specification", pattern: /\bPrincipal'?s Specification\b/gi },
+  { label: "Head Contract", pattern: /\b(?:priced against|read with)\s+(?:the\s+)?Head Contract\b|\bHead Contract\b[^.\n]{0,80}(?:issued separately|not bound|not attached|to be issued|not included)/gi },
+  { label: "Principal's Specification", pattern: /\b(?:priced against|read with)\s+(?:the\s+)?(?:Head Contract and the )?Principal'?s Specification\b|\bPrincipal'?s Specification\b[^.\n]{0,80}(?:issued separately|not bound|not attached|to be issued|not included)/gi },
   {
     label: "Named register",
     pattern: /\b(?:Hazard|Drawing|Asset|Risk) Register\b[^.\n]{0,50}(?:issued separately|not bound|available on request|to be issued|not attached)/gi,
@@ -34,7 +34,13 @@ export function detectMissingDocuments(
     for (const match of matches) {
       const addendum = match.match(/(\d+)/);
       const cleaned =
-        item.label === "Addendum" && addendum ? `Addendum ${Number(addendum[1])}` : cleanDocumentName(match);
+        item.label === "Addendum" && addendum
+          ? `Addendum ${Number(addendum[1])}`
+          : item.label === "Head Contract"
+            ? "Head Contract"
+            : item.label === "Principal's Specification"
+              ? "Principal's Specification"
+              : cleanDocumentName(match);
       const named = normaliseDocumentName(cleaned);
       if (!named || isCommonWord(named) || boundInsidePack(named, text, uploaded)) continue;
       const cleanedName = named;

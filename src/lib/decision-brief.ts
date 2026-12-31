@@ -56,6 +56,11 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
       ),
     );
   }
+  for (const page of report.unreadPages ?? []) {
+    if (!missing.some((item) => item.title === page || item.detail.includes(page))) {
+      missing.push(toItem(`unread-${page}`, page, `${page}. Review this page manually.`, "check", null, "manual"));
+    }
+  }
   for (const date of report.dates) {
     if (!date.citation || /not clearly extracted|not extracted/i.test(date.value)) {
       missing.push(toItem(`unknown-${date.id}`, date.label, date.value, "check", date.citation, "manual"));

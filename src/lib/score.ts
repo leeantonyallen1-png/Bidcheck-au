@@ -1,6 +1,7 @@
 import { applyCurrentActions } from "./current-actions";
 import {
   carriedByOtherParty,
+  collectInsuranceResponsibility,
   clauseImposesOnTenderer,
   coverageLabel,
   coverageState,
@@ -61,12 +62,20 @@ export function buildReport(options: {
       item.name,
     );
     const matched = (parsed.obligations ?? []).find(
-      (obligation) => obligation.findingClass === "hard_blocker" && documentIdentity(obligation.requirement, item.name),
+      (obligation) => documentIdentity(obligation.requirement, item.name),
     );
-    const status = matched ? "required" : requiredStatus;
+    const source = `${item.name}. ${item.description ?? ""}. ${item.citation?.excerpt ?? ""}. ${matched?.detail ?? ""}`;
+    const classified = classifyReturnable(source, item.requiredStatus, item.name);
+    const status =
+      classified === "optional" || classified === "conditional"
+        ? classified
+        : matched?.findingClass === "hard_blocker"
+          ? "required"
+          : requiredStatus;
     return { ...item, requiredStatus: status, required: status === "required" };
   });
-  const scored = scoreTender(parsed, profile, compliance, splitMissing.missing);
+  const withAlternatives = compliance.map((item) => applyAlternativePath(item, profile));
+  const scored = scoreTender(parsed, profile, withAlternatives, splitMissing.missing);
 
   const reportWithoutActions: AnalysisReport = {
     id: reportId(options.fileName, parsed.reference),
@@ -89,12 +98,12 @@ export function buildReport(options: {
     hardBlockers: scored.hardBlockers,
     hardBlockerOverride: scored.hardBlockerOverride,
     dates: parsed.dates,
-    compliance,
+    compliance: withAlternatives,
     schedules: parsed.schedules,
     redFlags: parsed.redFlags,
     redFlagCount: parsed.redFlags.length,
     ...summaryCounts({
-      compliance,
+      compliance: withAlternatives,
       hardBlockers: scored.hardBlockers,
       highRedFlagCount: parsed.redFlags.filter((flag) => flag.severity === "high").length,
       redFlags: parsed.redFlags,
@@ -108,7 +117,7 @@ export function buildReport(options: {
     incompletePack: Boolean(splitMissing.missing),
     onRequestDocuments: splitMissing.onRequest,
     calendarOmittedReturnables: parsed.schedules.filter((item) => item.requiredStatus === "optional").map((item) => item.name),
-    profileMeetsEvidenceOutstanding: compliance.filter((item) => item.coverageComparison === "meets" || /Profile says current|Profile meets/i.test(item.detail)).length,
+    profileMeetsEvidenceOutstanding: withAlternatives.filter((item) => item.coverageComparison === "meets" || /Profile says current|Profile meets/i.test(item.detail)).length,
     unreadDocuments: options.unreadDocuments ?? [],
     pagesNotAnalysed: options.pagesNotAnalysed ?? 0,
     unreadPages: options.unreadPages ?? [],
@@ -613,8 +622,8 @@ function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): Com
       kept.push(row);
       continue;
     }
-    const citationText = `${row.citation?.excerpt ?? ""} ${row.requirement}`;
-    const carriedByOtherParty = otherPartyHolds(citationText);
+    const citationText = `${row.requirement}. ${row.detail}`;
+    const carriedByOtherParty = Boolean(legacyTypesOf(row.requirement)[0] && otherPartyHolds(citationText) && legacyTypesOf(citationText).includes(legacyTypesOf(row.requirement)[0]));
     const insuranceType = legacyTypesOf(row.requirement)[0] ?? null;
     const matchingFinding = (parsed.obligations ?? []).find((item) => legacyTypesOf(`${item.requirement} ${item.detail} ${item.citation.excerpt}`).includes(insuranceType ?? ""));
     const findingText = matchingFinding ? `${matchingFinding.requirement} ${matchingFinding.detail} ${matchingFinding.citation.excerpt}` : "";
@@ -663,32 +672,50 @@ function deriveAiInsurance(items: ComplianceItem[], parsed: ParsedTender, profil
       });
     }
   }
-  return next.filter((item) => !(item.category === "Insurance" && otherPartyHolds(`${item.requirement} ${item.detail} ${item.citation?.excerpt ?? ""}`)));
+  return next.filter((item) => {
+    if (item.category !== "Insurance") return true;
+    const type = insuranceTypesOf(item.requirement)[0];
+    return !(type && carriedByOtherParty(type, pages, `${item.requirement}. ${item.detail}`));
+  });
 }
 
 function dropOtherPartyInsurance(items: ComplianceItem[], pages: PageText[]): ComplianceItem[] {
   const notes: ComplianceItem[] = [];
   const kept: ComplianceItem[] = [];
   for (const item of items) {
-    if (item.category !== "Insurance" && !insuranceTypesOf(`${item.requirement} ${item.detail}`).length) {
+    if (item.category !== "Insurance") {
       kept.push(item);
       continue;
     }
-    const type = insuranceTypesOf(`${item.requirement} ${item.detail} ${item.citation?.excerpt ?? ""}`)[0];
-    const carried = type ? carriedByOtherParty(type, pages, `${item.requirement} ${item.detail} ${item.citation?.excerpt ?? ""}`) : null;
-    if (!carried && !otherPartyHolds(`${item.requirement} ${item.detail} ${item.citation?.excerpt ?? ""}`)) {
+    const type = insuranceTypesOf(item.requirement)[0] ?? insuranceTypesOf(item.detail)[0];
+    const carried = type ? carriedByOtherParty(type, pages, `${item.requirement}. ${item.detail}`) : null;
+    if (!carried) {
       kept.push(item);
       continue;
     }
     notes.push({
       id: `carried-${item.id}`,
       requirement: item.requirement,
-      category: "Insurance",
+      category: "Insurance responsibility",
       findingClass: "desirable",
       status: "check",
-      detail: `${carried?.party ?? "Another party"} maintains this insurance. It is not a tenderer submission requirement.`,
+      detail: `${carried.party} maintains this insurance. It is not a tenderer submission requirement.`,
       citation: item.citation,
-      carriedBy: carried?.party ?? "another party",
+      carriedBy: carried.party,
+    });
+  }
+  for (const carried of collectInsuranceResponsibility(pages)) {
+    if (notes.some((item) => insuranceTypesOf(item.requirement).includes(carried.type))) continue;
+    if (kept.some((item) => item.category === "Insurance" && insuranceTypesOf(item.requirement).includes(carried.type))) continue;
+    notes.push({
+      id: `carried-${carried.type.replace(/\s+/g, "-")}`,
+      requirement: carried.type.replace(/\b\w/g, (char) => char.toUpperCase()),
+      category: "Insurance responsibility",
+      findingClass: "desirable",
+      status: "check",
+      detail: `${carried.party} maintains this insurance. It is not a tenderer submission requirement.`,
+      citation: null,
+      carriedBy: carried.party,
     });
   }
   return [...kept, ...notes];
@@ -742,7 +769,8 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
       match.kind = obligation.kind ?? match.kind;
       continue;
     }
-    if (insuranceTypesOf(obligation.requirement).length && otherPartyHolds(`${obligation.requirement} ${obligation.detail} ${obligation.citation.excerpt}`)) {
+    const insuranceType = insuranceTypesOf(obligation.requirement)[0];
+    if (insuranceType && otherPartyHolds(`${obligation.requirement}. ${obligation.detail}`) && insuranceTypesOf(`${obligation.requirement}. ${obligation.detail}`).includes(insuranceType)) {
       continue;
     }
     const evaluated = profile ? evaluateObligation(obligation, profile) : { status: "check" as const, detail: obligation.detail, selfReported: false };
@@ -1076,6 +1104,20 @@ function applyAttendanceState(items: ComplianceItem[], profile: CompanyProfile):
 
 function documentIdentity(left: string, right: string): boolean {
   return tokenOverlap(left, right) >= 0.6 || left.toLowerCase().includes(right.toLowerCase()) || right.toLowerCase().includes(left.toLowerCase());
+}
+
+function applyAlternativePath(item: ComplianceItem, profile: CompanyProfile): ComplianceItem {
+  const text = `${item.requirement} ${item.detail}`;
+  if (!/\bor equivalent\b|\balternatively\b|\bor a current\b/i.test(text)) return item;
+  const satisfied =
+    (/iso\s?9001/i.test(text) && profile.iso9001) ||
+    (/public liability/i.test(text) && profile.publicLiability !== "none" && profile.publicLiability !== "unknown");
+  if (!satisfied) return { ...item, alternativePath: text };
+  return {
+    ...item,
+    alternativePath: "Profile satisfies another compliance path.",
+    detail: `${item.detail} Alternative path not needed: the profile satisfies another accepted path.`,
+  };
 }
 
 function shortRequirementTitle(value: string): string {

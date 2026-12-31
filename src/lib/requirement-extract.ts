@@ -1,5 +1,5 @@
 import { operativePages } from "./citations";
-import { isOptionalRequirement } from "./modality";
+import { explicitlyMandatory, isOptionalRequirement } from "./modality";
 function addendumRank(fileName?: string | null, text?: string): number {
   const fromName = fileName?.match(/addend(?:um|a)[-_\s.]*(?:no\.?|number|#)?[-_\s.]*0*(\d+)/i);
   if (fromName) return Number(fromName[1]);
@@ -112,7 +112,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
 function classifyStage(sentence: string): ExtractedObligation["findingClass"] {
   if (POST_AWARD.test(sentence) && !SUBMISSION.test(sentence)) return "post_award";
   if (PRE_AWARD.test(sentence) && !SUBMISSION.test(sentence)) return "pre_award";
-  return "hard_blocker";
+  return explicitlyMandatory(sentence) ? "hard_blocker" : "pre_award";
 }
 
 function labelFits(id: string, sentence: string): boolean {

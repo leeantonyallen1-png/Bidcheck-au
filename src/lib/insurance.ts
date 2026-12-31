@@ -36,7 +36,7 @@ export function insuranceTypesOf(value: string): InsuranceType[] {
 }
 
 export function otherPartyHolds(value: string): boolean {
-  return /held by the principal|maintained by the principal|carried by the principal|principal(?:'s| is to| shall| will| maintains| holds| carries)|head contractor(?:'s| is to| shall| will| maintains| holds| carries)|not required to arrange|tenderer is not required|not required of the tenderer/i.test(
+  return /held by the principal|maintained by the principal|carried by the principal|principal(?:'s| is to| shall| will| maintains| holds| carries)|(?:held|maintained|carried|arranged) by the head contractor|head contractor(?:'s| is to| shall| will| maintains| holds| carries)|not required to arrange|tenderer is not required|not required of the tenderer/i.test(
     value,
   );
 }
@@ -66,9 +66,11 @@ export function collectInsuranceResponsibility(pages: PageText[]): InsuranceResp
 }
 
 export function carriedByOtherParty(type: InsuranceType, pages: PageText[], extra = ""): InsuranceResponsibility | null {
-  if (otherPartyHolds(extra) && insuranceTypesOf(extra).includes(type)) {
-    const party = otherPartyName(extra);
-    return { type, party: party === "head contractor" ? "head contractor" : "principal", statement: extra };
+  const sentences = extra.replace(/\s*\n\s*/g, " ").split(/(?<=[.;])\s+/);
+  for (const sentence of sentences) {
+    if (!insuranceTypesOf(sentence).includes(type) || !otherPartyHolds(sentence)) continue;
+    const party = otherPartyName(sentence);
+    return { type, party: party === "head contractor" ? "head contractor" : "principal", statement: sentence };
   }
   return collectInsuranceResponsibility(pages).find((item) => item.type === type) ?? null;
 }

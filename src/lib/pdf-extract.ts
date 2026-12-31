@@ -35,13 +35,14 @@ export async function extractPdfPages(bytes: Uint8Array, fileName?: string): Pro
     text: normalisePageText(extracted.text[index] ?? ""),
     fileName,
   }));
-  const usable = pages.reduce((sum, page) => sum + page.text.replace(/\s+/g, "").length, 0);
-  if (usable < 80) {
-    throw new PdfExtractError(
-      "This PDF has almost no extractable text. BidCheck AU needs a text-based RFT, not a scanned image.",
-    );
-  }
-  return pages;
+  return pages.map((page) => ({
+    ...page,
+    readMethod: page.text.replace(/[^A-Za-z]/g, "").length >= 12 ? "text" : "unread",
+  }));
+}
+
+export function usableTextLength(pages: PageText[]): number {
+  return pages.reduce((sum, page) => sum + page.text.replace(/\s+/g, "").length, 0);
 }
 
 export function normalisePageText(text: string): string {

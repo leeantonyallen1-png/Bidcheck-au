@@ -19,3 +19,8 @@ export function isOptionalRequirement(sentence: string | null | undefined): bool
 export function isMandatoryRequirement(sentence: string | null | undefined): boolean {
   return requirementModality(sentence) === "mandatory";
 }
+
+export function explicitlyMandatory(sentence: string | null | undefined): boolean {
+  if (!sentence || isOptionalRequirement(sentence)) return false;
+  return /\b(?:must|shall|mandatory|required|compulsory|non-conforming)\b/i.test(sentence);
+}

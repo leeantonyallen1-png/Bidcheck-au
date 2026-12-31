@@ -2,11 +2,12 @@ import { enrichWithLlm, llmConfigured, pagesNotAnalysed, takeLastLlmUsage } from
 import { mergeStructuredExtraction, missingFromExtraction } from "./llm-merge";
 import { extractStructured, structuredCallerConfigured, takeStructuredUsage } from "./structured-extract";
 import { AnalysisUnavailableError } from "./provider-error";
-import { applyReconciledEvaluation, attachDateParts, rewriteBriefingFromEvaluation } from "./reconcile";
+import { applyReconciledEvaluation, attachDateParts, dedupeReportDates, rewriteBriefingFromEvaluation } from "./reconcile";
 import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
-import { parseTender } from "./parser";
-import { extractPdfPages, PdfExtractError } from "./pdf-extract";
+import { parseTender, profileLiabilityMillions } from "./parser";
+import { extractPdfPages, PdfExtractError, usableTextLength } from "./pdf-extract";
+import { ocrUnreadPages, pageHasUsableText } from "./ocr";
 import { buildSamplePdf } from "./sample-pdf";
 import { SAMPLE_FILE_NAME } from "./sample-rft";
 import { buildReport } from "./score";
@@ -39,7 +40,16 @@ export async function analysePdfPack(options: {
   for (const file of options.files) {
     try {
       const extracted = await extractPdfPages(file.bytes, file.fileName);
-      pages.push(...extracted);
+      try {
+        pages.push(...(await ocrUnreadPages(file.bytes, extracted)));
+      } catch (error) {
+        console.error("OCR unavailable", error instanceof Error ? error.message : "unknown error");
+        pages.push(
+          ...extracted.map((page) =>
+            pageHasUsableText(page) ? { ...page, readMethod: page.readMethod ?? "text" } : { ...page, readMethod: "unread" as const },
+          ),
+        );
+      }
     } catch (error) {
       if (options.files.length === 1) throw error;
       unreadDocuments.push(
@@ -50,8 +60,14 @@ export async function analysePdfPack(options: {
   if (!pages.length) {
     throw new PdfExtractError("None of the uploaded PDFs had extractable text.");
   }
+  const unreadRemain = pages.some((page) => !pageHasUsableText(page));
+  if (usableTextLength(pages) < 80 && !unreadRemain) {
+    throw new PdfExtractError(
+      "This PDF has almost no extractable text. BidCheck AU needs a text-based RFT, or a scan that OCR can read.",
+    );
+  }
   const parsed = parseTender(pages);
-  parsed.dates = attachDateParts(parsed.dates);
+  parsed.dates = attachDateParts(dedupeReportDates(parsed.dates));
   parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
   if (parsed.jurisdiction === "QLD") {
     parsed.timezoneLabel = `${parsed.timezoneLabel} Queensland`;
@@ -75,7 +91,7 @@ export async function analysePdfPack(options: {
   }
   const omitted = pagesNotAnalysed(pages);
   const unreadPages = pages
-    .filter((page) => page.text.replace(/[^A-Za-z]/g, "").length < 12)
+    .filter((page) => !pageHasUsableText(page))
     .map((page) => `Page ${page.page} of ${page.fileName ?? "document"}: not read, check manually`);
   let reducedAccuracy = false;
   let sectionFailures: string[] = [];
@@ -88,7 +104,7 @@ export async function analysePdfPack(options: {
         throw new Error("structured extraction unavailable");
       }
       const merged = mergeStructuredExtraction(parsed, extraction, pages);
-      parsed.dates = attachDateParts(parsed.dates);
+      parsed.dates = attachDateParts(dedupeReportDates(parsed.dates));
       parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
       if (merged.unverified.length) {
         console.info("Unverified structured items", merged.unverified.length);
@@ -147,6 +163,25 @@ export async function analysePdfPack(options: {
     pages,
   });
   report.tenderPortal = detectTenderPortal(pages.map((page) => page.text).join("\n"));
+  if (unreadPages.length) {
+    const warning = `${unreadPages.length} page${unreadPages.length === 1 ? "" : "s"} could not be read and must be reviewed manually: ${unreadPages.join("; ")}.`;
+    report.reasons = [warning, ...report.reasons];
+    report.summary = `${warning} ${report.summary}`;
+    report.compliance = [
+      ...unreadPages.map((item, index) => ({
+        id: `unread-page-${index + 1}`,
+        requirement: item,
+        title: "Review unread page",
+        category: "Missing Information",
+        findingClass: "missing_information" as const,
+        status: "check" as const,
+        detail: `${item}. Requirements on this page were not extracted.`,
+        citation: null,
+      })),
+      ...report.compliance,
+    ];
+  }
+  report.redFlags = alignInsuranceRiskAdvice(report.redFlags, profile, report.compliance);
   if (reducedAccuracy) {
     report.analysisLabel = "Reduced accuracy mode";
     report.summary = `Reduced accuracy mode. ${report.summary}`;
@@ -229,6 +264,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     score: 0,
     reasons: [
       "Preliminary preview. The score, verdict and closing date will be available in the full report.",
+      `Buyer: ${report.principal}.`,
       `${report.fileNames?.length ?? 1} document${(report.fileNames?.length ?? 1) === 1 ? "" : "s"} and ${report.pageCount} page${report.pageCount === 1 ? "" : "s"} read. ${addenda} addendum file${addenda === 1 ? "" : "s"} detected. Topics found: ${topics.join(", ") || "none yet"}.`,
     ],
     blockers: [],
@@ -380,6 +416,32 @@ function correctClosingSummary(summary: string, dates: Array<{ id: string; value
   }
   if (!/revised closing|closing date.{0,48}not (?:stated|specified|extracted|clear)/i.test(summary)) return summary;
   return `${summary.replace(/[^.?!]*(?:revised closing|closing date)[^.?!]*not (?:stated|specified|extracted|clear)[^.?!]*[.?!]/gi, "").trim()} The controlling closing is ${closing}.`.trim();
+}
+
+function alignInsuranceRiskAdvice(
+  flags: AnalysisReport["redFlags"],
+  profile: CompanyProfile,
+  compliance: AnalysisReport["compliance"],
+): AnalysisReport["redFlags"] {
+  return flags.map((flag) => {
+    const text = `${flag.title} ${flag.detail}`;
+    if (!/public liability|insurance|premium|cover/i.test(text)) return flag;
+    if (/exclusion|indemnity scope|limitation of liability/i.test(text) && !/increase|premium/i.test(text)) return flag;
+    const meets = compliance.some((item) => item.coverageComparison === "meets" || /Profile says current|Profile meets/i.test(item.detail));
+    const held = profileLiabilityMillions(profile);
+    const neededFromCompliance = compliance
+      .map((item) => Number(`${item.requirement} ${item.detail}`.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? ""))
+      .find((value) => Number.isFinite(value) && value > 0);
+    const needed = Number(text.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? neededFromCompliance ?? "");
+    const sufficient = meets || (Number.isFinite(needed) && needed > 0 && held >= needed) || (held > 0 && (!Number.isFinite(needed) || needed <= 0) && meets);
+    if (!sufficient && !(held > 0 && meets)) return flag;
+    if (!sufficient) return flag;
+    if (!/increase|premium|higher cover|raise cover/i.test(text)) return flag;
+    return {
+      ...flag,
+      detail: "Attach the current certificate of currency. The profile already meets the recorded cover threshold.",
+    };
+  });
 }
 
 function applyExpiries(profile: Partial<CompanyProfile>): void {

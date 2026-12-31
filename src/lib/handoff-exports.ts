@@ -64,13 +64,16 @@ export function actionChecklistRows(report: AnalysisReport): string[][] {
   const rows: Array<[string, string, string, string, string, string, string]> = [
     ...brief.mandatory.map((item) => attendanceAction({ ...item, kind: complianceById.get(item.id)?.kind, attendanceReported: complianceById.get(item.id)?.attendanceReported }, report, closeDue, label)),
     ...brief.preAward.filter((item) => complianceById.get(item.id)?.kind === "site_attendance" || complianceById.get(item.id)?.kind === "attendance_evidence").map((item) => attendanceAction({ ...item, kind: complianceById.get(item.id)?.kind, attendanceReported: complianceById.get(item.id)?.attendanceReported }, report, closeDue, label)),
-    ...(report.dates.some((date) => date.id === "briefing") && !report.compliance.some((item) => item.kind === "site_attendance")
+    ...(report.dates.some((date) => date.id === "briefing" && date.mandatory) && !report.compliance.some((item) => item.kind === "site_attendance")
       ? [attendanceAction({ title: "Mandatory site briefing attendance", detail: "Retain attendance evidence", status: "check", kind: "site_attendance" }, report, closeDue, label)]
       : []),
+    ...(report.unreadPages ?? []).map((item) => [item, "Estimator", "1", closeDue, "Open", "Manual page review", label] as [string, string, string, string, string, string, string]),
     ...brief.missing.map((item) => [rewriteExpiredDeadlineAdvice(deadlinePassed(questions?.value, report) ? `${item.title} — price an allowance or take a stated departure` : item.title, report), "Bid manager", "1", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.preAward.filter((item) => complianceById.get(item.id)?.kind !== "site_attendance" && complianceById.get(item.id)?.kind !== "attendance_evidence").map((item) => [item.title, "Commercial manager", actionPriority(item, complianceById.get(item.id)), "Before award", actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.postAward.map((item) => [item.title, "Project manager", "3", postAwardDue(item.title, item.detail), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.commercial.map((item) => [rewriteExpiredDeadlineAdvice(deadlinePassed(questions?.value, report) ? `${item.title} — price an allowance or take a stated departure` : item.title, report), "Commercial manager", item.status === "high" ? "1" : "2", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.commercial
+      .filter((item) => !brief.missing.some((missing) => missing.title.toLowerCase() === item.title.toLowerCase() || item.title.toLowerCase().includes(missing.title.toLowerCase())))
+      .map((item) => [rewriteExpiredDeadlineAdvice(item.detail || item.title, report), "Commercial manager", item.status === "high" ? "1" : "2", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
   ];
   return [
     ["Action", "Owner", "Priority", "Due date", "Status", "Source", "Label"],
@@ -92,8 +95,11 @@ function attendanceAction(
   if (item.kind === "site_attendance" && briefing && deadlinePassed(briefing.value, report) && (attended || item.attendanceReported)) {
     return ["Profile says attended; retain attendance evidence", "Estimator", "3", closeDue, "Reported complete pending confirmation", citationLabel(item), label];
   }
-  if (item.kind === "site_attendance" && briefing && deadlinePassed(briefing.value, report) && !attended) {
+  if (item.kind === "site_attendance" && briefing?.mandatory && deadlinePassed(briefing.value, report) && !attended) {
     return ["Confirm site attendance; attendance is not recorded", "Estimator", "1", closeDue, "Open", citationLabel(item), label];
+  }
+  if (item.kind === "site_attendance" && briefing && !briefing.mandatory) {
+    return [item.title, "Estimator", "3", closeDue, "Optional", citationLabel(item), label];
   }
   const due = deadlinePassed(report.dates.find((date) => date.id === "questions")?.value, report) ? internalTargetDue(report) || closeDue : closeDue;
   return [item.title, "Estimator", actionPriority(item), due, actionDone(item) ? "Done" : overdueLabel(report.dates.find((date) => date.id === "closing")?.value, report), citationLabel(item), label];
@@ -178,6 +184,7 @@ export async function buildHandoffPdf(report: AnalysisReport): Promise<Uint8Arra
     report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "BidCheck AU handoff pack",
     `${brief.verdict} - ${report.principal} - ${report.tenderTitle}`,
     "Decision support only. Verify every item against the original documents.",
+    ...((report.unreadPages ?? []).length ? ["", "Unread pages", ...(report.unreadPages ?? []).map((item) => `- ${item}`)] : []),
     "",
     "Top actions",
     ...topActions.map((row, index) => `${index + 1}. ${row[0]} · priority ${row[2]} · ${row[3]}`),

@@ -59,11 +59,11 @@ export function trackedSchedules(report: AnalysisReport, tracker: ScheduleTracke
       ...item,
       ...state,
       owner: state.owner,
-      dueDate: state.dueDate || suggestedDue,
+      dueDate: item.requiredStatus === "optional" ? state.dueDate : state.dueDate || suggestedDue,
       dueTime: closing?.time ?? null,
       dueTimezone: closing?.timezone ?? report.timezoneLabel ?? null,
-      suggestedOwner: state.owner ? null : "Estimator",
-      suggestedDueDate: state.dueDate ? null : suggestedDue || null,
+      suggestedOwner: item.requiredStatus === "optional" || state.owner ? null : "Estimator",
+      suggestedDueDate: item.requiredStatus === "optional" || state.dueDate ? null : suggestedDue || null,
       custom: tracker.custom.some((custom) => custom.id === item.id),
     };
   });
