@@ -44,10 +44,18 @@ export function rewriteExpiredDeadlineAdvice(text: string, report: Pick<Analysis
   return next;
 }
 
+function rewriteClarificationOnly(text: string, report: Pick<AnalysisReport, "dates" | "assessmentDate">): string {
+  if (!text || !questionsClosed(report)) return text;
+  return rewriteExpiredDeadlineAdvice(text, { ...report, dates: report.dates.filter((item) => item.id !== "briefing") });
+}
+
 function rewritePassedBriefing(text: string, report: Pick<AnalysisReport, "dates" | "assessmentDate">): string {
   if (!briefingPassed(report)) return text;
+  if (/\bsite conditions?|latent conditions?|ground conditions?\b/i.test(text) && !/\b(?:site visit|site briefing|tender briefing|site walk)\b/i.test(text)) {
+    return text;
+  }
   const asksToAttend =
-    /\b(?:attend|diary|visit|go to)\b.{0,48}\b(?:site|briefing|walk|inspection)\b/i.test(text) ||
+    /\b(?:attend|diary)\b.{0,48}\b(?:site visit|site briefing|tender briefing|site walk)\b/i.test(text) ||
     /\b(?:site walk|site visit|site briefing|tender briefing)\b.{0,40}\b(?:attend|diary|required)\b/i.test(text);
   if (!asksToAttend) return text;
   const briefing = report.dates.find((item) => item.id === "briefing");
@@ -62,14 +70,18 @@ function rewritePassedBriefing(text: string, report: Pick<AnalysisReport, "dates
 export function applyCurrentActions(report: AnalysisReport): AnalysisReport {
   if (report.preview) return report;
   const rewrite = (value: string) => rewriteExpiredDeadlineAdvice(value, report);
-  report.compliance = report.compliance.map((item) => ({
-    ...item,
-    detail: rewrite(item.detail),
-    currentAction: rewrite(item.currentAction ?? item.detail),
-  }));
+  report.compliance = report.compliance.map((item) => {
+    const attendance = item.kind === "site_attendance" || item.kind === "attendance_evidence";
+    const rewriteItem = (value: string) => (attendance ? rewrite(value) : rewriteClarificationOnly(value, report));
+    return {
+      ...item,
+      detail: rewriteItem(item.detail),
+      currentAction: rewriteItem(item.currentAction ?? item.detail),
+    };
+  });
   report.redFlags = report.redFlags.map((flag) => ({
     ...flag,
-    detail: rewrite(flag.detail),
+    detail: /\b(?:site visit|site briefing|tender briefing|site walk)\b/i.test(flag.detail) ? rewrite(flag.detail) : rewriteClarificationOnly(flag.detail, report),
   }));
   if (report.missingDocuments) {
     report.missingDocuments = {

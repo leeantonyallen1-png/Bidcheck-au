@@ -144,7 +144,7 @@ export function parseTender(pages: PageText[]): ParsedTender {
     redFlags: extractRedFlags(pages, text),
     obligations: extractObligations(pages),
     evaluationCriteria: extractEvaluationCriteria(pages),
-    jurisdiction: detectStateCue(text)?.state ?? null,
+    jurisdiction: detectJurisdiction(text),
     workersCompLegacyAct: requirements.workersCompLegacyAct,
     missingAddendum: hasMissingAddendum(pages),
   };
@@ -241,18 +241,45 @@ export function detectTimezone(text: string): DetectedTimezone {
   };
 }
 
+const STATE_CUES: Array<{ state: string; zone: string; pattern: RegExp }> = [
+  { state: "NT", zone: "ACST", pattern: /Northern Territory|\bNT\b|Darwin/i },
+  { state: "SA", zone: "ACST", pattern: /South Australia|\bSA\b|Adelaide/i },
+  { state: "WA", zone: "AWST", pattern: /Western Australia|\bWA\b|Perth/i },
+  { state: "QLD", zone: "AEST", pattern: /Queensland|\bQLD\b|Brisbane/i },
+  { state: "NSW", zone: "AEST", pattern: /New South Wales|\bNSW\b|Sydney/i },
+  { state: "VIC", zone: "AEST", pattern: /\bVictoria\b|\bVIC\b|Melbourne/i },
+  { state: "TAS", zone: "AEST", pattern: /Tasmania|\bTAS\b|Hobart/i },
+  { state: "ACT", zone: "AEST", pattern: /Australian Capital Territory|\bACT\b|Canberra/i },
+];
+
 function detectStateCue(text: string): { state: string; zone: string } | null {
-  const cues: Array<{ state: string; zone: string; pattern: RegExp }> = [
-    { state: "WA", zone: "AWST", pattern: /Western Australia|\bWA\b|Perth/i },
-    { state: "SA", zone: "ACST", pattern: /South Australia|\bSA\b|Adelaide/i },
-    { state: "NT", zone: "ACST", pattern: /Northern Territory|\bNT\b|Darwin/i },
-    { state: "QLD", zone: "AEST", pattern: /Queensland|\bQLD\b|Brisbane/i },
-    { state: "NSW", zone: "AEST", pattern: /New South Wales|\bNSW\b|Sydney/i },
-    { state: "VIC", zone: "AEST", pattern: /\bVictoria\b|\bVIC\b|Melbourne/i },
-    { state: "TAS", zone: "AEST", pattern: /Tasmania|\bTAS\b|Hobart/i },
-    { state: "ACT", zone: "AEST", pattern: /Australian Capital Territory|\bACT\b|Canberra/i },
-  ];
-  return cues.find((cue) => cue.pattern.test(text)) ?? null;
+  return STATE_CUES.find((cue) => cue.pattern.test(text)) ?? null;
+}
+
+export function detectJurisdiction(text: string): string | null {
+  const scoped = [
+    text.match(/\bgoverning law\b[^.\n]{0,100}/i)?.[0],
+    text.match(/\b(?:site(?: address)?|works(?: location)?|location of (?:the )?works)\b[^.\n]{0,100}/i)?.[0],
+    text.match(/\b(?:principal|issued by|client)\b[^.\n]{0,100}/i)?.[0],
+  ].filter((value): value is string => Boolean(value));
+  for (const source of scoped) {
+    const cue = detectStateCue(source);
+    if (cue) return cue.state;
+  }
+  const found = STATE_CUES.filter((cue) => cue.pattern.test(text));
+  if (found.length === 1) return found[0].state;
+  if (found.some((cue) => cue.state === "NT") && !/\bgoverning law\b[^.\n]{0,80}(?:Western Australia|South Australia)/i.test(text)) {
+    const siteOrLaw = `${text.match(/\bgoverning law\b[^.\n]{0,100}/i)?.[0] ?? ""} ${text.match(/\bsite\b[^.\n]{0,100}/i)?.[0] ?? ""}`;
+    if (/Northern Territory|\bNT\b|Darwin/i.test(siteOrLaw) || /Northern Territory|\bNT\b|Darwin/i.test(text)) return "NT";
+  }
+  return found[0]?.state ?? null;
+}
+
+export function jurisdictionFromProfile(profile: { operatingJurisdictions?: string; licenceJurisdiction?: string; waBased?: boolean }): string | null {
+  const haystack = `${profile.operatingJurisdictions ?? ""} ${profile.licenceJurisdiction ?? ""}`;
+  const cue = detectStateCue(haystack);
+  if (cue) return cue.state;
+  return profile.waBased ? "WA" : null;
 }
 
 function extractTitle(pages: PageText[], text: string): string {
@@ -266,10 +293,10 @@ function extractTitle(pages: PageText[], text: string): string {
   if (numberedTitle?.[1]) return clipTitle(cleanTitle(numberedTitle[1]));
 
   const invitation = cover.match(
-    /(?:Invitation to (?:Tender|Quote)|Subcontract(?:or)? Invitation|Request for (?:Tender|Quotation|Proposal))\s*[:\-]\s*([^\n]{8,140})/i,
+    /(?:Invitation to (?:Tender|Quote)|Subcontract(?:or)? Invitation|Request for (?:Tender|Quotation|Proposal))\s*[:\-]\s*([^\n]{8,220})/i,
   );
   if (invitation?.[1]) {
-    const title = cleanTitle(invitation[1]);
+    const title = clipTitle(cleanTitle(invitation[1]));
     if (title.length > 8) return title;
   }
 
@@ -344,7 +371,7 @@ function clipTitle(value: string): string {
   if (value.length <= 140) return value;
   const slice = value.slice(0, 140);
   const space = slice.lastIndexOf(" ");
-  return (space > 0 ? slice.slice(0, space) : slice).trim();
+  return (space > 24 ? slice.slice(0, space) : slice).trim();
 }
 
 function extractPrincipal(pages: PageText[], text: string): string {
@@ -356,7 +383,7 @@ function extractPrincipal(pages: PageText[], text: string): string {
   const defined = text.match(/\b(?:the\s+)?(?:Principal|Buyer|Client)\s+(?:means|is)\s+([A-Z][^\n.]{3,90})/i);
   if (defined?.[1]) {
     const value = tidyPrincipal(clipPrincipal(defined[1]));
-    if (!PLACEHOLDER_PRINCIPAL.test(value) && !genericPrincipal(value)) return value;
+    if (acceptablePrincipal(value)) return value;
   }
   const coverLegal = coverLegalEntity(`${cover}\n${headers}`);
   if (coverLegal) return coverLegal;
@@ -366,7 +393,7 @@ function extractPrincipal(pages: PageText[], text: string): string {
   );
   if (headContractor?.[1] && /subcontract|invitation to quote|head contractor/i.test(`${cover}\n${text.slice(0, 1200)}`)) {
     const value = tidyPrincipal(headContractor[1]);
-    if (!PLACEHOLDER_PRINCIPAL.test(value)) return value;
+    if (acceptablePrincipal(value)) return value;
   }
 
   const titled = `${cover}\n${headers}`.match(
@@ -387,7 +414,7 @@ function extractPrincipal(pages: PageText[], text: string): string {
   const labelled = text.match(/(?:^|\n)Principal\s*[:\-]\s*([^\n]{3,80})/i);
   if (labelled?.[1]) {
     const value = tidyPrincipal(labelled[1]);
-    if (!PLACEHOLDER_PRINCIPAL.test(value) && !/principal/i.test(value)) return expandPrincipal(clipPrincipal(value), text);
+    if (acceptablePrincipal(value) && !/principal/i.test(value)) return expandPrincipal(clipPrincipal(value), text);
   }
 
   if (realCouncils.length) {
@@ -416,7 +443,7 @@ function coverLegalEntity(cover: string): string | null {
   );
   if (labelled?.[1]) {
     const value = tidyPrincipal(labelled[1]);
-    if (!PLACEHOLDER_PRINCIPAL.test(value) && !genericPrincipal(value)) return clipPrincipal(value);
+    if (acceptablePrincipal(value)) return clipPrincipal(value);
   }
   const legal = cover.match(
     /\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,5}\s+(?:Corporation|Limited|Ltd|Pty Ltd|Authority|Commission))\b/,
@@ -445,6 +472,14 @@ function genericPrincipal(value: string): boolean {
   return /^(?:request for tender|invitation to tender|conditions of tendering|tender|the works|project|principal not clearly named)$/i.test(value.trim());
 }
 
+export function acceptablePrincipal(value: string): boolean {
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned || PLACEHOLDER_PRINCIPAL.test(cleaned) || genericPrincipal(cleaned)) return false;
+  if (/\b(?:not obliged|reserves the right|not required to|may reject|lowest priced or any)\b/i.test(cleaned)) return false;
+  return /\b(?:Pty Ltd|Limited|Ltd|Council|Authority|Corporation|Department|Water|Commission|Shire|University|Board|Agency)\b/i.test(cleaned)
+    || /^(?:City|Shire|Town) of [A-Z]/i.test(cleaned);
+}
+
 function jurisdictionTimezoneFallback(text: string, detectedLabel: string): string {
   const cue = detectStateCue(text);
   return cue ? `${cue.zone} (detected)` : detectedLabel;
@@ -468,11 +503,11 @@ function extractReference(text: string): string | null {
     const raw = labelled[1].replace(/\s+/g, "");
     return /^rft/i.test(raw) ? raw : `RFT ${raw}`;
   }
-  const coded = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s+[A-Z0-9]+(?:-[A-Z0-9]+)+)\b/i);
-  if (coded?.[1]) return coded[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT)\s*/i, "$1 ");
-  const dotted = text.match(/\b((?:RFT|RFQ|EOI|ITT|ATM)\s*\d{1,4}(?:[\/.-]\d{1,4}){1,3})\b/i);
-  if (dotted?.[1]) return dotted[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT|ATM)\s*/i, "$1 ");
-  const plain = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s?\d{2,6})\b/i);
+  const coded = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s+[A-Z0-9]+(?:-[A-Z0-9]+)+)(?![A-Za-z0-9-])/i);
+  if (coded?.[1]) return coded[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT)\s*/i, "$1 ").replace(/([0-9])([A-Z][a-z].*)$/, "$1");
+  const dotted = text.match(/\b((?:RFT|RFQ|EOI|ITT|ATM)\s*\d{1,4}(?:[\/.-]\d{1,4}){1,3})(?![A-Za-z0-9])/i);
+  if (dotted?.[1]) return dotted[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT|ATM)\s*/i, "$1 ").replace(/([0-9])([A-Z][a-z].*)$/, "$1");
+  const plain = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s?\d{2,6})(?![A-Za-z0-9])/i);
   return plain?.[1]?.replace(/\s+/g, " ") ?? null;
 }
 

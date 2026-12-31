@@ -52,11 +52,9 @@ export function collectInsuranceResponsibility(pages: PageText[]): InsuranceResp
   for (const page of pages) {
     const sentences = page.text.replace(/\s*\n\s*/g, " ").split(/(?<=[.;])\s+/);
     for (const sentence of sentences) {
-      const types = insuranceTypesOf(sentence);
-      if (!types.length) continue;
-      const party = otherPartyName(sentence);
-      if (!party) continue;
-      for (const type of types) {
+      for (const type of insuranceTypesOf(sentence)) {
+        const party = otherPartyForType(sentence, type);
+        if (!party) continue;
         if (found.some((item) => item.type === type && item.party === party)) continue;
         found.push({ type, party, statement: sentence.trim() });
       }
@@ -68,18 +66,55 @@ export function collectInsuranceResponsibility(pages: PageText[]): InsuranceResp
 export function carriedByOtherParty(type: InsuranceType, pages: PageText[], extra = ""): InsuranceResponsibility | null {
   const sentences = extra.replace(/\s*\n\s*/g, " ").split(/(?<=[.;])\s+/);
   for (const sentence of sentences) {
-    if (!insuranceTypesOf(sentence).includes(type) || !otherPartyHolds(sentence)) continue;
-    const party = otherPartyName(sentence);
-    return { type, party: party === "head contractor" ? "head contractor" : "principal", statement: sentence };
+    const party = otherPartyForType(sentence, type);
+    if (!party) continue;
+    return { type, party, statement: sentence };
   }
   return collectInsuranceResponsibility(pages).find((item) => item.type === type) ?? null;
+}
+
+export function otherPartyForType(sentence: string, type: InsuranceType): "principal" | "head contractor" | null {
+  if (!insuranceTypesOf(sentence).includes(type)) return null;
+  const sentences = sentence.replace(/\s*\n\s*/g, " ").split(/(?<=[.;])\s+/).filter(Boolean);
+  if (sentences.length > 1) {
+    for (const part of sentences) {
+      if (!insuranceTypesOf(part).includes(type)) continue;
+      const party = otherPartyForType(part, type);
+      if (party) return party;
+      if (tendererHolds(part, type)) return null;
+    }
+    return null;
+  }
+  const clauses = sentence.split(/\s*(?:;|\band the\b|\bbut\b)\s*/i).filter(Boolean);
+  const relevant = clauses.filter((clause) => insuranceTypesOf(clause).includes(type));
+  const scope = relevant.length ? relevant : [typeWindow(sentence, type)];
+  for (const clause of scope) {
+    if (tendererHolds(clause, type)) return null;
+    if (!otherPartyHolds(clause) || !insuranceTypesOf(clause).includes(type)) continue;
+    if (insuranceTypesOf(clause).length > 1 && !otherPartyHolds(typeWindow(clause, type))) continue;
+    return otherPartyName(clause) === "head contractor" ? "head contractor" : "principal";
+  }
+  return null;
+}
+
+function tendererHolds(clause: string, type: InsuranceType): boolean {
+  if (!insuranceTypesOf(clause).includes(type)) return false;
+  return /\b(?:subcontractor|tenderer|respondent|contractor)\b.{0,40}\b(?:must|shall|is required to|are required to)\b.{0,40}\b(?:hold|maintain|effect|arrange)\b/i.test(clause)
+    && !/\bhead contractor\b.{0,24}\b(?:maintains|holds|carries)\b/i.test(clause);
+}
+
+function typeWindow(sentence: string, type: InsuranceType): string {
+  const pattern = TYPE_PATTERNS.find((item) => item.type === type)?.pattern;
+  const index = pattern ? sentence.search(pattern) : -1;
+  if (index < 0) return sentence;
+  return sentence.slice(Math.max(0, index - 80), Math.min(sentence.length, index + 80));
 }
 
 export function clauseImposesOnTenderer(requirement: string, excerpt: string, type: InsuranceType): boolean {
   const clause = `${requirement} ${excerpt}`;
   if (!insuranceTypesOf(clause).includes(type) && !insuranceTypesOf(requirement).includes(type)) return false;
   if (!insuranceTypesOf(excerpt).includes(type) && !insuranceTypesOf(requirement).includes(type)) return false;
-  if (otherPartyHolds(clause)) return false;
+  if (otherPartyForType(clause, type)) return false;
   return (
     insuranceTypesOf(requirement).includes(type) &&
     (insuranceTypesOf(excerpt).includes(type) || /insurance|certificate|cover/i.test(excerpt))

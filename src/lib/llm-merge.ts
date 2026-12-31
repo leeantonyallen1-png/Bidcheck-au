@@ -1,6 +1,6 @@
 import { extractEvaluationCriteria } from "./evaluation";
 import { normaliseDateParts } from "./normalised-date";
-import { parseAuDate, type ParsedTender } from "./parser";
+import { acceptablePrincipal, parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
 import { applyReconciledEvaluation } from "./reconcile";
@@ -141,10 +141,10 @@ function applyMetadata(
   const reference = verified(extraction.metadata.reference, extraction.reference || parsed.reference || "");
   if (reference) parsed.reference = reference;
   const issuer = verified(extraction.metadata.issuingOrganisation, extraction.issuingOrganisation || extraction.principal);
-  if (issuer && !/not clearly named/i.test(issuer)) {
+  if (issuer && acceptablePrincipal(issuer)) {
     parsed.principal = issuer;
     parsed.issuingOrganisation = issuer;
-  } else if (extraction.principal && !/not clearly named/i.test(extraction.principal)) {
+  } else if (extraction.principal && acceptablePrincipal(extraction.principal)) {
     parsed.principal = extraction.principal;
   }
   const head = verified(extraction.metadata.headContractPrincipal, extraction.headContractPrincipal);
@@ -377,7 +377,7 @@ function reconcileStages<T extends { requirement: string; detail: string; findin
   for (const item of items) {
     const stage = inferStage(`${item.requirement} ${item.detail}`, item.findingClass);
     const next = { ...item, findingClass: stage };
-    const duplicate = kept.findIndex((existing) => sameText(existing.requirement, next.requirement) || tokenOverlap(existing.detail, next.detail) >= 0.8);
+    const duplicate = kept.findIndex((existing) => sameText(existing.requirement, next.requirement) || (tokenOverlap(existing.requirement, next.requirement) >= 0.6 && tokenOverlap(existing.detail, next.detail) >= 0.8));
     if (duplicate >= 0) {
       kept[duplicate] = next.findingClass === "hard_blocker" ? next : kept[duplicate];
       continue;
