@@ -23,6 +23,9 @@ export type CompanyProfile = {
   electricalLicence: boolean;
   plumbingLicence: boolean;
   builderRegistration: boolean;
+  highRiskWorkLicences?: boolean;
+  siteVisitAttended?: boolean;
+  prequalifications?: string;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";

@@ -113,8 +113,11 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
     "electricalLicence",
     "plumbingLicence",
     "builderRegistration",
+    "highRiskWorkLicences",
+    "siteVisitAttended",
   ] as const) {
     if (typeof input[key] === "boolean") next[key] = input[key];
   }
+  if (typeof input.prequalifications === "string") next.prequalifications = input.prequalifications.slice(0, 240);
   return next;
 }

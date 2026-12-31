@@ -6,7 +6,7 @@ import {
   isInactiveAnnexureValue,
   operativePages,
   pageContains,
-  sentenceFor,
+  sentenceAround,
 } from "./citations";
 import type {
   Citation,
@@ -349,7 +349,7 @@ function extractReference(text: string): string | null {
     const raw = labelled[1].replace(/\s+/g, "");
     return /^rft/i.test(raw) ? raw : `RFT ${raw}`;
   }
-  const coded = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s+[A-Z]{1,8}-\d{2,4}(?:-\d{1,4})+)\b/i);
+  const coded = text.match(/\b((?:RFT|RFQ|EOI|ITT)\s+[A-Z0-9]+(?:-[A-Z0-9]+)+)\b/i);
   if (coded?.[1]) return coded[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT)\s*/i, "$1 ");
   const dotted = text.match(/\b((?:RFT|RFQ|EOI|ITT|ATM)\s*\d{1,4}(?:[\/.-]\d{1,4}){1,3})\b/i);
   if (dotted?.[1]) return dotted[1].replace(/\s+/g, " ").replace(/^(RFT|RFQ|EOI|ITT|ATM)\s*/i, "$1 ");
@@ -580,12 +580,13 @@ export function parseAuDate(value: string): Date | null {
 function extractRequirements(pages: PageText[], text: string): ExtractedRequirements {
   const operative = operativePages(pages);
   const operativeText = fullText(operative);
-  const plCitation = findCitation(operative, [
+  const ranked = controllingPages(operative);
+  const plCitation = findCitation(ranked, [
     /public liability[^.\n]{0,80}/i,
     /\$\s?20\s?(?:million|m)\b[^.\n]{0,40}public liability/i,
   ]);
   const wcCitation = findWorkersCompCitation(operative);
-  const piCitation = findCitation(operative, [/professional indemnity[^.\n]{0,90}/i]);
+  const piCitation = findCitation(ranked, [/professional indemnity[^.\n]{0,90}/i]);
   const elecCitation = findCitation(operative, [
     /electrical contractor(?:'|’)?s? licence[^.\n]{0,80}/i,
     /electrical licence[^.\n]{0,60}/i,
@@ -600,14 +601,14 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     /evidence of licen[cs]es[^.\n]{0,80}/i,
     /business registration[^.\n]{0,60}/i,
   ]);
-  const iso9001Citation = findCitation(operative, [/ISO\s?9001[^.\n]{0,70}/i]);
-  const iso45001Citation = findCitation(operative, [/ISO\s?45001[^.\n]{0,70}/i, /ISO\s?14001[^.\n]{0,40}/i]);
+  const iso9001Citation = findCitation(ranked, [/ISO\s?9001[^.\n]{0,70}/i]);
+  const iso45001Citation = findCitation(ranked, [/ISO\s?45001[^.\n]{0,70}/i, /ISO\s?14001[^.\n]{0,40}/i]);
   const qualityCitation = findCitation(operative, [
     /quality assurance[^.\n]{0,80}/i,
     /quality system[^.\n]{0,80}/i,
   ]);
   const inductionCitation = findCitation(operative, [
-    /(?:principal|shire|contractor|project|online|safety)\s+induction[^.\n]{0,80}/i,
+    /(?:principal|shire|contractor|project|online|safety)\s+(?:site\s+)?induction[^.\n]{0,80}/i,
     /SCC\s*14\s+Induction/i,
     /project induction[^.\n]{0,60}/i,
   ]);
@@ -620,12 +621,14 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
   const whiteCardCitation = findCitation(operative, [/white card|construction induction[^.\n]{0,60}/i]);
 
   return {
-    publicLiabilityMillions: extractInsuranceMillions(operativeText, /public liability/i),
+    publicLiabilityMillions: controllingInsuranceMillions(ranked, /public liability/i) ?? extractInsuranceMillions(operativeText, /public liability/i),
     publicLiabilityCitation: plCitation,
     workersComp: Boolean(wcCitation),
     workersCompMillions: extractWorkersCompMillions(operative),
     workersCompCitation: wcCitation,
-    professionalIndemnityMillions: extractInsuranceMillions(operativeText, /professional indemnity/i),
+    professionalIndemnityMillions:
+      controllingInsuranceMillions(ranked, /professional indemnity/i) ??
+      extractInsuranceMillions(operativeText, /professional indemnity/i),
     piCitation,
     electricalLicence: Boolean(elecCitation),
     electricalCitation: elecCitation,
@@ -636,10 +639,10 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     licencesRequired: Boolean(licencesCitation),
     licencesCitation,
     iso9001: Boolean(iso9001Citation),
-    iso9001Required: isMandatoryRequirement(sentenceFor(operative, /ISO\s?9001/i)),
+    iso9001Required: isMandatoryRequirement(controllingSentence(ranked, /ISO\s?9001/i)),
     iso9001Citation,
     iso45001: Boolean(iso45001Citation),
-    iso45001Required: isMandatoryRequirement(sentenceFor(operative, /ISO\s?45001/i)),
+    iso45001Required: isMandatoryRequirement(controllingSentence(ranked, /ISO\s?45001/i)),
     iso45001Citation,
     qualitySystem: Boolean(qualityCitation),
     qualityCitation,
@@ -657,7 +660,7 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     workersCompLegacyAct: /Workers['’]?\s+Compensation and Injury Management Act 1981/i.test(text),
     piRequiredForLodgement:
       requirementStage(piCitation?.excerpt ?? "", citationPageText(operative, piCitation), "pre_award") === "hard_blocker" ||
-      piRequiredAtLodgement(sentenceFor(operative, /professional indemnity/i), citationPageText(operative, piCitation)),
+      piRequiredAtLodgement(controllingSentence(ranked, /professional indemnity/i), citationPageText(operative, piCitation)),
     publicLiabilityStage: requirementStage(plCitation?.excerpt ?? "", citationPageText(operative, plCitation), "pre_award"),
     workersCompStage: requirementStage(wcCitation?.excerpt ?? "", citationPageText(operative, wcCitation), "pre_award"),
     professionalIndemnityStage: requirementStage(piCitation?.excerpt ?? "", citationPageText(operative, piCitation), "pre_award"),
@@ -707,6 +710,29 @@ export function requirementStage(
   if (clause && SUBMISSION_STAGE.test(clause)) return "hard_blocker";
   if (local && PRE_AWARD_STAGE.test(local)) return "pre_award";
   return fallback;
+}
+
+function controllingPages(pages: PageText[]): PageText[] {
+  return [...pages].sort(
+    (a, b) => addendumNumber(b.fileName, b.text) - addendumNumber(a.fileName, a.text),
+  );
+}
+
+function controllingInsuranceMillions(pages: PageText[], label: RegExp): number | null {
+  for (const page of pages) {
+    if (!label.test(page.text)) continue;
+    const amount = extractInsuranceMillions(page.text, label);
+    if (amount != null) return amount;
+  }
+  return null;
+}
+
+function controllingSentence(pages: PageText[], pattern: RegExp): string | null {
+  for (const page of pages) {
+    const match = pattern.exec(page.text);
+    if (match?.index !== undefined) return sentenceAround(page.text, match.index);
+  }
+  return null;
 }
 
 function extractInsuranceMillions(text: string, label: RegExp): number | null {
@@ -773,7 +799,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
       add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
     }
 
-    const lettered = /(?:^|\n)\s*[•\-]?\s*Schedule\s+([A-Z])\s*[—\-:]\s*([^\n]{3,80})/gi;
+    const lettered = /(?:^|\n)\s*[•\-]?\s*Schedule\s+([A-Z][A-Z0-9-]*)\s*[—\-:]\s*([^\n]{3,80})/gi;
     while ((match = lettered.exec(page.text))) {
       add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
     }
@@ -950,6 +976,32 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
       findingClass: "commercial",
       detail: tight.excerpt,
       citation: tight,
+    });
+  }
+
+  const extraFlags: Array<{ id: string; title: string; severity: RedFlag["severity"]; pattern: RegExp }> = [
+    { id: "consequential", title: "Consequential loss", severity: "medium", pattern: /consequential loss[^.\n]{0,120}/i },
+    { id: "unlimited", title: "Unlimited liability", severity: "medium", pattern: /liability is unlimited|no cap on the contractor liability|unlimited indemnity/i },
+    { id: "payment", title: "Payment terms", severity: "medium", pattern: /payment is \d+ days[^.\n]{0,80}/i },
+    { id: "works", title: "Contract works insurance", severity: "medium", pattern: /contract works insurance[^.\n]{0,100}/i },
+    { id: "fifo", title: "FIFO and camp", severity: "medium", pattern: /FIFO flights[^.\n]{0,80}/i },
+    { id: "fatigue", title: "Fatigue management", severity: "medium", pattern: /fatigue management[^.\n]{0,100}/i },
+    { id: "msic", title: "Site security clearance", severity: "medium", pattern: /MSIC-style clearance[^.\n]{0,80}/i },
+    { id: "portal", title: "Prequalification portal", severity: "medium", pattern: /prequalification portal[^.\n]{0,100}|vendor portal[^.\n]{0,80}/i },
+    { id: "kpi", title: "KPI abatement", severity: "high", pattern: /KPI abatement[^.\n]{0,100}/i },
+    { id: "highrisk", title: "High-risk work licences", severity: "high", pattern: /high-risk work licences[^.\n]{0,100}/i },
+    { id: "panel", title: "Panel term and options", severity: "medium", pattern: /panel term[^.\n]{0,90}/i },
+  ];
+  for (const flag of extraFlags) {
+    const citation = findCitation(controllingPages(operative), [flag.pattern]);
+    if (!citation) continue;
+    flags.push({
+      id: flag.id,
+      title: flag.title,
+      severity: flag.severity,
+      findingClass: "commercial",
+      detail: citation.excerpt,
+      citation,
     });
   }
 

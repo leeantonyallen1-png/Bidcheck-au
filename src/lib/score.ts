@@ -25,7 +25,7 @@ export function buildReport(options: {
   missingDocuments?: MissingDocumentWarning | null;
 }): AnalysisReport {
   const { parsed, profile } = options;
-  const compliance = buildCompliance(parsed, profile);
+  const compliance = withMissingInformation(buildCompliance(parsed, profile), options.missingDocuments ?? null);
   const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
 
   return {
@@ -223,6 +223,42 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
+  const highRisk = parsed.redFlags.find((flag) => flag.id === "highrisk");
+  if (highRisk) {
+    const covered = Boolean(profile.highRiskWorkLicences);
+    items.push(
+      item({
+        id: "highrisk",
+        requirement: "High-risk work licences",
+        category: "Licence",
+        findingClass: covered ? "pre_award" : "hard_blocker",
+        status: covered ? "check" : "missing",
+        detail: covered
+          ? "High-risk work licences are marked on the profile. Attach current scaffolding, dogging and rigging licences for the nominated crew."
+          : "High-risk work licences are mandatory and are not marked on the profile. A missing mandatory licence is a lodgement risk.",
+        citation: highRisk.citation,
+      }),
+    );
+  }
+
+  const portal = parsed.redFlags.find((flag) => flag.id === "portal");
+  if (portal) {
+    const noted = /portal|prequal/i.test(profile.prequalifications ?? "");
+    items.push(
+      item({
+        id: "portal",
+        requirement: "Prequalification portal status",
+        category: "Prequalification",
+        findingClass: "hard_blocker",
+        status: "check",
+        detail: noted
+          ? "The profile notes a portal prequalification. This still requires a manual portal check. BidCheck cannot verify vendor-portal status from the uploaded PDFs."
+          : "The tender requires a current vendor-portal prequalification at lodgement. This requires a manual portal check and is not verified from the uploaded documents.",
+        citation: portal.citation,
+      }),
+    );
+  }
+
   if (req.electricalLicence) {
     const covered = profile.electricalLicence || profile.tradeType === "electrical";
     items.push(
@@ -415,6 +451,22 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   return items;
 }
 
+export function withMissingInformation(items: ComplianceItem[], missing: MissingDocumentWarning | null): ComplianceItem[] {
+  if (!missing) return items;
+  return [
+    {
+      id: "missing-docs",
+      requirement: "Missing information",
+      category: "Missing Information",
+      findingClass: "pre_award",
+      status: "check",
+      detail: `${missing.title}. ${missing.references.join(", ")} ${missing.references.length === 1 ? "is" : "are"} referenced but not supplied. This is not a pass.`,
+      citation: null,
+    },
+    ...items,
+  ];
+}
+
 function scoreTender(
   parsed: ParsedTender,
   profile: CompanyProfile,
@@ -460,10 +512,14 @@ function scoreTender(
   if (briefing) {
     const briefingDate = parseAuDate(briefing.value);
     if (briefingDate && briefingDate.getTime() < Date.now() - 86_400_000) {
-      score -= 28;
-      const message = "The mandatory briefing or site visit date appears to have passed. A non-attendee is often non-conforming.";
-      blockers.push(message);
-      hardBlockers.push(message);
+      if (profile.siteVisitAttended) {
+        reasons.push("The mandatory site visit date has passed. The profile records attendance — keep the sign-in evidence and verify it against the principal's register.");
+      } else {
+        score -= 28;
+        const message = "The mandatory briefing or site visit date appears to have passed. A non-attendee is often non-conforming.";
+        blockers.push(message);
+        hardBlockers.push(message);
+      }
     } else {
       reasons.push("A mandatory briefing or site visit is required. Diary the attendance and keep the sign-in evidence.");
     }
@@ -530,6 +586,7 @@ function scoreTender(
   }
 
   if (missingDocuments) {
+    if (verdict === "GO") verdict = "CONDITIONAL";
     reasons.unshift(
       `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,
     );

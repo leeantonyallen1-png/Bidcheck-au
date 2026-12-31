@@ -5,6 +5,13 @@ export const TRACK_EVENT_TYPES = [
   "checkout_click",
   "account_signin",
   "anaxa_click",
+  "challenge_start",
+  "challenge_doc_open",
+  "challenge_profile_edit",
+  "challenge_run",
+  "challenge_complete",
+  "challenge_export",
+  "challenge_to_checkout",
 ] as const;
 
 export type TrackEventType = (typeof TRACK_EVENT_TYPES)[number];

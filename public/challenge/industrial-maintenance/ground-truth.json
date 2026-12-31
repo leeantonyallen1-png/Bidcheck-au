@@ -1,0 +1,21 @@
+{
+  "packId": "industrial-maintenance",
+  "principal": "Harbourline Processing Pty Ltd",
+  "reference": "RFT HP-2027-03",
+  "defaultVerdict": "NO-GO",
+  "coveredVerdict": "CONDITIONAL",
+  "missingReference": "Attachment C",
+  "findings": [
+    { "id": "closing", "fileName": "04-Addendum-1.pdf", "page": 1, "snippet": "Tenders close at 2:00pm AWST on Thursday 22 April 2027" },
+    { "id": "superseded-close", "fileName": "01-Panel-Invitation.pdf", "page": 1, "snippet": "Tenders close at 2:00pm AWST on Thursday 15 April 2027" },
+    { "id": "missing-attachment", "fileName": "01-Panel-Invitation.pdf", "page": 1, "snippet": "Attachment C Isolation and Permit Procedure is issued separately" },
+    { "id": "electrical", "fileName": "01-Panel-Invitation.pdf", "page": 2, "snippet": "Electrical Contractor licence at tender submission" },
+    { "id": "highrisk", "fileName": "01-Panel-Invitation.pdf", "page": 2, "snippet": "High-risk work licences are mandatory at tender submission" },
+    { "id": "iso9001", "fileName": "01-Panel-Invitation.pdf", "page": 2, "snippet": "ISO 9001 certification is mandatory at tender submission" },
+    { "id": "iso45001", "fileName": "01-Panel-Invitation.pdf", "page": 2, "snippet": "ISO 45001 certification is mandatory at tender submission" },
+    { "id": "rates", "fileName": "02-Schedule-of-Rates.pdf", "page": 1, "snippet": "schedule of rates" },
+    { "id": "kpi", "fileName": "04-Addendum-1.pdf", "page": 1, "snippet": "KPI abatement is increased to 15%" },
+    { "id": "pl", "fileName": "02-Schedule-of-Rates.pdf", "page": 1, "snippet": "Public Liability insurance of not less than $20 million" },
+    { "id": "panel-term", "fileName": "01-Panel-Invitation.pdf", "page": 1, "snippet": "panel term is three years" }
+  ]
+}

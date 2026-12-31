@@ -1,0 +1,22 @@
+{
+  "packId": "civil-infrastructure",
+  "principal": "Shire of Wattleford",
+  "reference": "RFT WF-2027-14",
+  "defaultVerdict": "NO-GO",
+  "coveredVerdict": "CONDITIONAL",
+  "findings": [
+    { "id": "closing", "fileName": "06-Addendum-1.pdf", "page": 1, "snippet": "Tenders close at 2:00pm AWST on Thursday 25 March 2027" },
+    { "id": "superseded-close", "fileName": "01-Conditions-of-Tendering.pdf", "page": 1, "snippet": "Tenders close at 2:00pm AWST on Thursday 18 March 2027" },
+    { "id": "addendum-ack", "fileName": "06-Addendum-1.pdf", "page": 1, "snippet": "signed acknowledgement of every issued addendum is mandatory at submission" },
+    { "id": "iso45001", "fileName": "06-Addendum-1.pdf", "page": 1, "snippet": "ISO 45001 certification is mandatory at tender submission" },
+    { "id": "pl", "fileName": "05-Special-Conditions.pdf", "page": 2, "snippet": "Public Liability insurance of not less than $20 million" },
+    { "id": "wc", "fileName": "05-Special-Conditions.pdf", "page": 2, "snippet": "Workers Compensation insurance" },
+    { "id": "works", "fileName": "05-Special-Conditions.pdf", "page": 2, "snippet": "Contract works insurance" },
+    { "id": "ld", "fileName": "05-Special-Conditions.pdf", "page": 1, "snippet": "Liquidated damages are $2,500 per day" },
+    { "id": "retention", "fileName": "05-Special-Conditions.pdf", "page": 1, "snippet": "security of 5% by bank guarantee" },
+    { "id": "payment", "fileName": "05-Special-Conditions.pdf", "page": 1, "snippet": "Payment is 30 days" },
+    { "id": "returnable", "fileName": "03-Returnable-Schedules.pdf", "page": 1, "snippet": "Schedule A" },
+    { "id": "pricing", "fileName": "04-Pricing-Schedule.pdf", "page": 1, "snippet": "Pricing Schedule" },
+    { "id": "buylocal", "fileName": "01-Conditions-of-Tendering.pdf", "page": 2, "snippet": "WA Buy Local declaration" }
+  ]
+}

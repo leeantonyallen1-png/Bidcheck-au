@@ -10,6 +10,7 @@ export function SiteHeader() {
           <BidCheckLogo />
         </Link>
         <nav className="top-links">
+          <Link href="/challenge">Challenge</Link>
           <Link href="/#workspace">Analyse RFT</Link>
           <Link href="/#pricing">Pricing</Link>
           <AccountNav />
@@ -42,6 +43,7 @@ export function SiteFooter() {
         </p>
         <p>No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
         <p className="footer-links">
+          <Link href="/challenge">Tender Risk Challenge</Link>
           <Link href="/sample">Free Sample</Link>
           <Link href="/wa-rft-compliance-checklist">WA RFT Checklist</Link>
           <Link href="/privacy">Privacy</Link>

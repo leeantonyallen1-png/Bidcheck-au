@@ -1,0 +1,23 @@
+{
+  "packId": "mining-services",
+  "principal": "Redmesa Resources Pty Ltd",
+  "reference": "RFT RM-PIL-2027-08",
+  "defaultVerdict": "NO-GO",
+  "coveredVerdict": "CONDITIONAL",
+  "findings": [
+    { "id": "closing", "fileName": "01-Invitation-and-Conditions.pdf", "page": 1, "snippet": "Tenders close at 4:00pm AWST on Thursday 8 April 2027" },
+    { "id": "site-visit", "fileName": "05-Addendum-1.pdf", "page": 1, "snippet": "Mandatory site visit: Thursday 10 December 2026" },
+    { "id": "pl", "fileName": "06-Addendum-2.pdf", "page": 1, "snippet": "Public Liability insurance of not less than $50 million must be held at tender submission" },
+    { "id": "pi", "fileName": "06-Addendum-2.pdf", "page": 1, "snippet": "Professional Indemnity insurance of not less than $10 million" },
+    { "id": "portal", "fileName": "01-Invitation-and-Conditions.pdf", "page": 1, "snippet": "prequalification portal requirement is mandatory at lodgement" },
+    { "id": "msic", "fileName": "02-Site-Access-Induction-FIFO.pdf", "page": 1, "snippet": "MSIC-style clearance" },
+    { "id": "fifo", "fileName": "02-Site-Access-Induction-FIFO.pdf", "page": 1, "snippet": "FIFO flights and camp accommodation" },
+    { "id": "fatigue", "fileName": "02-Site-Access-Induction-FIFO.pdf", "page": 1, "snippet": "fatigue management plan is mandatory before mobilisation" },
+    { "id": "pcbu", "fileName": "03-WHS-PCBU-Returnables.pdf", "page": 1, "snippet": "PCBU WHS management plan is mandatory at submission" },
+    { "id": "iso45001", "fileName": "03-WHS-PCBU-Returnables.pdf", "page": 1, "snippet": "ISO 45001 certification is mandatory at tender submission" },
+    { "id": "indemnity", "fileName": "04-Commercial-Terms.pdf", "page": 1, "snippet": "indemnity is not capped" },
+    { "id": "consequential", "fileName": "04-Commercial-Terms.pdf", "page": 1, "snippet": "liable for consequential loss" },
+    { "id": "unlimited", "fileName": "04-Commercial-Terms.pdf", "page": 1, "snippet": "Liability is unlimited" },
+    { "id": "addendum-ack", "fileName": "01-Invitation-and-Conditions.pdf", "page": 2, "snippet": "signed acknowledgement of every issued addendum is mandatory at submission" }
+  ]
+}

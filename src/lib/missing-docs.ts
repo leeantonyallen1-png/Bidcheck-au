@@ -8,6 +8,7 @@ const REFERENCE_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: "Separate Pricing Schedule", pattern: /\bSeparate Pricing Schedule\b/gi },
   { label: "Annexure A", pattern: /\bAnnexure\s*A\b[^.\n]{0,50}(?:attached|separate|enclosed)/gi },
   { label: "Technical Specification attached separately", pattern: /\bTechnical Specification\b[^.\n]{0,60}(?:attached separately|separate(?:ly)? attached|issued separately)/gi },
+  { label: "Attachment issued separately", pattern: /\bAttachment\s+[A-Z]\b[^.\n]{0,90}(?:issued separately|not bound|separate attachment)/gi },
 ];
 
 export function detectMissingDocuments(
