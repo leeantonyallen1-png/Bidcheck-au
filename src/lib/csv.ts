@@ -19,7 +19,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   const note = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
   const rows = [
     ...report.compliance.map((item) => [
-      item.requirement,
+      item.title && item.title !== item.requirement ? `${item.title} — ${item.requirement}` : item.requirement,
       item.category,
       isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
       item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase(),

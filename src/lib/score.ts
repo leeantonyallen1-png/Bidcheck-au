@@ -8,6 +8,7 @@ import {
   otherPartyHolds,
 } from "./insurance";
 import { classifyReturnable } from "./llm-merge";
+import { shortTitle } from "./requirement-extract";
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
 import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
 import {
@@ -749,6 +750,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
     next.push({
       id: `ob-${obligation.id}`,
       requirement: obligation.requirement,
+      title: shortTitle(obligation.requirement),
       category: findingClass === "pre_award" ? "Pre-award" : findingClass === "post_award" ? "Post-award" : "Submission",
       findingClass,
       status: evaluated.status,

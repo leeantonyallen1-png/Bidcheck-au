@@ -63,7 +63,7 @@ import {
   formatCitation,
   highRedFlagCount,
   needsCapabilityStatement,
-  shortDateLabel,
+  dateCardLabel,
   supersededDateWording,
 } from "@/lib/report-facts";
 import {
@@ -678,9 +678,9 @@ export function ReportApp({
                 {item.label}
                 {item.mandatory ? " · mandatory" : ""}
               </strong>
-              <div className="nums">{report.preview ? "Available in the full report" : shortDateLabel(item.value)}</div>
+              <div className="nums">{report.preview ? "Available in the full report" : dateCardLabel(item)}</div>
               <div className="cite">
-                {item.timezone ? `${item.timezone} · ` : ""}
+                {item.timezone && !dateCardLabel(item).includes(item.timezone) ? `${item.timezone} · ` : ""}
                 {item.calendarNote ? `${item.calendarNote} · ` : ""}
                 {locked ? "Page citation locked" : citeLabel(item.citation, report)}
               </div>
@@ -765,7 +765,8 @@ export function ReportApp({
                 {visibleCompliance.map((item) => (
                   <tr key={item.id}>
                     <td data-label="Requirement">
-                      <strong>{item.requirement}</strong>
+                      <strong>{item.title ?? item.requirement}</strong>
+                      {item.title && item.title !== item.requirement ? <div>{item.requirement}</div> : null}
                       <div className="cite">{item.category}</div>
                     </td>
                     <td data-label="Class">

@@ -1,4 +1,11 @@
 import { anthropicModel, buildAnthropicRequest, estimateAnthropicCost, extractAnthropicText, llmConfigured, stripJsonFences } from "./llm";
+import {
+  AnalysisUnavailableError,
+  classifyThrownProviderError,
+  isFatalProviderFailure,
+  ProviderRequestError,
+  type ProviderFailure,
+} from "./provider-error";
 import type { PageText } from "./types";
 
 export type ItemStage = "submission" | "pre_award" | "post_award" | "commercial";
@@ -94,9 +101,14 @@ export type ExtractionSection = "submission" | "conditions" | "dates" | "commerc
 
 export type StructuredExtractionResult = StructuredExtraction & {
   failedSections: ExtractionSection[];
+  providerFailures?: ProviderFailure[];
 };
 
 let caller: ModelCaller | null = null;
+
+export function structuredCallerConfigured(): boolean {
+  return Boolean(caller);
+}
 let lastUsage: ExtractionUsage | null = null;
 
 export function setStructuredModelCaller(next: ModelCaller | null): void {
@@ -145,7 +157,13 @@ export async function extractStructured(pages: PageText[]): Promise<StructuredEx
   const sections: ExtractionSection[] = ["submission", "conditions", "dates", "commercial"];
   const outcomes = await Promise.all(sections.map((section) => runSection(section, dossier)));
   const failedSections = outcomes.filter((item) => !item.parsed).map((item) => item.section);
-  if (failedSections.length === sections.length) return null;
+  const providerFailures = outcomes.map((item) => item.providerFailure).filter((item): item is ProviderFailure => Boolean(item));
+  if (failedSections.length === sections.length) {
+    if (providerFailures.length === sections.length && providerFailures.every((item) => isFatalProviderFailure(item))) {
+      throw new AnalysisUnavailableError(providerFailures[0]?.code ?? "PROVIDER_UNAVAILABLE");
+    }
+    return null;
+  }
   const merged = emptyExtraction();
   for (const outcome of outcomes) {
     if (outcome.parsed) applySection(merged, outcome.section, outcome.parsed);
@@ -158,7 +176,7 @@ export async function extractStructured(pages: PageText[]): Promise<StructuredEx
     outputTokens,
     estimatedCostUsd: estimateAnthropicCost(inputTokens, outputTokens),
   };
-  return { ...merged, failedSections };
+  return { ...merged, failedSections, providerFailures };
 }
 
 async function runSection(section: ExtractionSection, dossier: string): Promise<{
@@ -166,6 +184,7 @@ async function runSection(section: ExtractionSection, dossier: string): Promise<
   parsed: Partial<StructuredExtraction> | null;
   inputTokens: number;
   outputTokens: number;
+  providerFailure?: ProviderFailure | null;
 }> {
   const prompt = sectionPrompt(section, dossier);
   let inputTokens = 0;
@@ -190,8 +209,9 @@ async function runSection(section: ExtractionSection, dossier: string): Promise<
     }
     return { section, parsed, inputTokens, outputTokens };
   } catch (error) {
-    console.error("Structured extraction section failed", section, error instanceof Error ? error.message : "unknown error");
-    return { section, parsed: null, inputTokens, outputTokens };
+    const providerFailure = classifyThrownProviderError(error);
+    console.error("Structured extraction section failed", section, providerFailure?.code ?? (error instanceof Error ? error.message : "unknown error"));
+    return { section, parsed: null, inputTokens, outputTokens, providerFailure };
   }
 }
 
@@ -204,7 +224,7 @@ function sectionPrompt(section: ExtractionSection, dossier: string): string {
   };
   const definitions: Record<ExtractionSection, string> = {
     submission:
-      "This call extracts mandatory submission only. Mandatory submission means anything that must be done or supplied with the tender, including appendices, footnotes and returnable tables, as amended by addenda. Also extract preparatory steps required to receive addenda, such as registering an intention to tender, and keep their citations. Return one item per distinct obligation and keep thresholds, quantities, signatures and time limits. If the source says an offer or document is optional, alternative, or may be submitted, mark it optional even if a later sentence says it must be clearly identified. If a document must be submitted and only a subsection is optional, keep the document required. Exclude optional, desirable and for-information items, or return them with required false. Do not list insurance the principal or head contractor maintains as a tenderer obligation. Set profileCheck to the capability being tested, or document when the tenderer must complete, sign, submit or attach a document. Classify attendance itself separately from a requirement to submit attendance evidence. Each returnable needs a short document name, a separate description, required status required|conditional|optional, and stage submission. Do not list individual pricing-table line items as separate returnables; nest them under the parent pricing schedule.",
+      "This call extracts mandatory submission only. Mandatory submission means anything that must be done or supplied with the tender, including appendices, footnotes and returnable tables, as amended by addenda. Also extract preparatory steps required to receive addenda, such as registering an intention to tender, and keep their citations. Return one item per distinct obligation. Keep text as a short title and put the full requirement sentence in the quote. Do not truncate a title mid-word. Keep thresholds, quantities, signatures and time limits. If the source says an offer or document is optional, alternative, or may be submitted, mark it optional even if a later sentence says it must be clearly identified. If a document must be submitted and only a subsection is optional, keep the document required. Exclude optional, desirable and for-information items, or return them with required false. Do not list insurance the principal or head contractor maintains as a tenderer obligation. Set profileCheck to the capability being tested, or document when the tenderer must complete, sign, submit or attach a document. Classify attendance itself separately from a requirement to submit attendance evidence. Each returnable needs a short document name, a separate description, required status required|conditional|optional, and stage submission. Do not list individual pricing-table line items as separate returnables; nest them under the parent pricing schedule.",
     conditions:
       "This call extracts pre-award, post-award and missing documents only. Pre-award means after closing and before award. Post-award means after award or before or during performance. Do not put mandatory submission items here. Do not put commercial risks here. Return one item per distinct obligation. For each missing document return a short name and a separate explanation.",
     dates:
@@ -246,7 +266,7 @@ async function callConfiguredModel(prompt: string): Promise<{ text: string; usag
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     console.error("Structured extraction failed", response.status, detail.slice(0, 2000));
-    throw new Error("anthropic failed");
+    throw new ProviderRequestError(response.status, detail);
   }
   const data = (await response.json()) as {
     content?: Array<{ type?: string; text?: string; thinking?: string }>;

@@ -79,6 +79,17 @@ export function summaryCounts(report: {
   };
 }
 
+export function dateCardLabel(item: AnalysisReport["dates"][number]): string {
+  const base = shortDateLabel(item.value);
+  const time = item.time && !new RegExp(item.time.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"), "i").test(base)
+    ? item.time
+    : !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(base) && item.citation?.excerpt
+      ? item.citation.excerpt.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? null
+      : null;
+  const zone = item.timezone && !base.toUpperCase().includes(item.timezone.toUpperCase()) ? item.timezone : null;
+  return [base, time, zone].filter(Boolean).join(" · ");
+}
+
 export function shortDateLabel(value: string): string {
   const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "");
   const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;

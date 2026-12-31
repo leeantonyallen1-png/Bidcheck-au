@@ -3,7 +3,8 @@ import { normaliseDateParts } from "./normalised-date";
 import { parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
-import { obligationKind } from "./requirement-extract";
+import { applyReconciledEvaluation } from "./reconcile";
+import { obligationKind, shortTitle } from "./requirement-extract";
 import type { Citation, DateItem, PageText, RedFlag, ScheduleItem } from "./types";
 
 type MergeStats = { returned: number; verified: number; relocated: number; discarded: number };
@@ -78,6 +79,7 @@ export function mergeStructuredExtraction(
   parsed.evaluationCriteria = failed.has("dates")
     ? ruleEvaluation
     : mergeEvaluation(extraction, ruleEvaluation, pages, cite);
+  parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
 
   parsed.redFlags = failed.has("commercial")
     ? ruleFlags
@@ -163,6 +165,7 @@ function verifiedItems(
     return [{
       id: `${findingClass}-${index + 1}`,
       requirement: item.text,
+      title: shortTitle(item.text),
       detail: item.quote,
       findingClass: stageToFinding(reconcileStage(item, findingClass)),
       citation,
