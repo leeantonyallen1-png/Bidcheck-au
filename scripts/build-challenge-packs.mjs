@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
-const ROOT = path.resolve("public/challenge");
+const ROOT = path.resolve("public/challenge-packs");
 const LABEL = "FICTIONAL SAMPLE - not a real tender";
 
 const packs = [

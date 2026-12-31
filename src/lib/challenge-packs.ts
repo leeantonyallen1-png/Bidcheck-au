@@ -17,7 +17,7 @@ export {
 } from "./challenge-catalog";
 
 export async function loadChallengeBriefing(packId: ChallengePackId): Promise<EstimatorBriefing> {
-  const file = path.join(process.cwd(), "public", "challenge", packId, "briefing.json");
+  const file = path.join(process.cwd(), "public", "challenge-packs", packId, "briefing.json");
   return JSON.parse(await readFile(file, "utf8")) as EstimatorBriefing;
 }
 
@@ -45,7 +45,7 @@ export async function analyseChallengePack(
   if (!pack) throw new Error("Unknown challenge pack.");
   const files = [];
   for (const document of pack.documents) {
-    const bytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "challenge", packId, document.fileName)));
+    const bytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "challenge-packs", packId, document.fileName)));
     files.push({ bytes, fileName: document.fileName });
   }
   const briefing = await loadChallengeBriefing(packId);

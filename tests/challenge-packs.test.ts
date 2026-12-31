@@ -18,7 +18,7 @@ type GroundTruth = {
 };
 
 async function loadTruth(packId: string): Promise<GroundTruth> {
-  const raw = await readFile(path.join("public/challenge", packId, "ground-truth.json"), "utf8");
+  const raw = await readFile(path.join("public/challenge-packs", packId, "ground-truth.json"), "utf8");
   return JSON.parse(raw) as GroundTruth;
 }
 
@@ -40,7 +40,7 @@ describe("Tender Risk Challenge packs", () => {
 
       const pages = [];
       for (const document of pack.documents) {
-        const bytes = new Uint8Array(await readFile(path.join("public/challenge", pack.id, document.fileName)));
+        const bytes = new Uint8Array(await readFile(path.join("public/challenge-packs", pack.id, document.fileName)));
         pages.push(...(await extractPdfPages(bytes, document.fileName)));
       }
       for (const page of pages) {
@@ -114,7 +114,7 @@ describe("Tender Risk Challenge packs", () => {
 
   it("labels every challenge PDF as a fictional sample", async () => {
     for (const pack of CHALLENGE_PACKS) {
-      const files = (await readdir(path.join("public/challenge", pack.id))).filter((name) => name.endsWith(".pdf"));
+      const files = (await readdir(path.join("public/challenge-packs", pack.id))).filter((name) => name.endsWith(".pdf"));
       assert.ok(files.length >= 4);
     }
   });
