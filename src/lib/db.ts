@@ -131,5 +131,22 @@ async function migrate(db: Pool): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at ON analytics_events (created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_analytics_events_type_path ON analytics_events (event_type, path);
+    CREATE TABLE IF NOT EXISTS analysis_usage (
+      id BIGSERIAL PRIMARY KEY,
+      model TEXT NOT NULL,
+      input_tokens INT NOT NULL DEFAULT 0,
+      output_tokens INT NOT NULL DEFAULT 0,
+      estimated_cost_usd NUMERIC(12, 6) NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS stripe_events (
+      event_id TEXT PRIMARY KEY,
+      event_type TEXT NOT NULL,
+      amount_cents INT,
+      currency TEXT,
+      customer_id TEXT,
+      subscription_status TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 }

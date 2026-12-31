@@ -46,6 +46,7 @@ export function SiteFooter() {
           <Link href="/challenge">Tender Risk Challenge</Link>
           <Link href="/sample">Free Sample</Link>
           <Link href="/wa-rft-compliance-checklist">WA RFT Checklist</Link>
+          <Link href="/help">Help</Link>
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
         </p>

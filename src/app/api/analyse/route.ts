@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { analysePdfPack, analyseSample, sanitizeProfile, toPreviewReport } from "@/lib/analyse";
+import { query } from "@/lib/db";
+import { takeLastLlmUsage } from "@/lib/llm";
 import {
   beginSingleConsume,
   billingMode,
@@ -87,6 +89,7 @@ export async function POST(request: Request) {
         source: "upload",
         includeLlm: unlocked,
       });
+      if (unlocked) await logAnalysisUsage();
       const report = unlocked ? fullReport : toPreviewReport(fullReport);
 
       const response = NextResponse.json({
@@ -134,4 +137,18 @@ function parseProfileField(value: FormDataEntryValue | null): Partial<CompanyPro
 
 function safeFileName(name: string): string {
   return name.replace(/[^\w.\- ()]/g, "_").slice(0, 120) || "tender.pdf";
+}
+
+async function logAnalysisUsage(): Promise<void> {
+  const usage = takeLastLlmUsage();
+  if (!usage) return;
+  try {
+    await query(
+      `INSERT INTO analysis_usage (model, input_tokens, output_tokens, estimated_cost_usd)
+       VALUES ($1, $2, $3, $4)`,
+      [usage.model, usage.inputTokens, usage.outputTokens, usage.estimatedCostUsd],
+    );
+  } catch {
+    // Usage logging must not fail a paid analysis.
+  }
 }

@@ -353,6 +353,7 @@ export function HomeApp() {
 
           <div className="workspace" id="workspace">
             <h2>Analyse a tender</h2>
+            <p className="muted">First scan: upload the RFT, schedules and addenda together, then check every citation against the PDF and the buyer portal.</p>
             <p className="muted">
               Up to 5 PDFs, 25 MB combined. PDFs are processed in memory and never stored on our servers. When AI analysis is active, extracted tender text is sent over TLS to Anthropic solely for analysis and is not used for training.
             </p>

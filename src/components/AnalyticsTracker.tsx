@@ -26,6 +26,9 @@ export function AnalyticsTracker() {
       if (/^https:\/\/(www\.)?anaxabids\.com\.au\b/i.test(href)) {
         trackEvent("anaxa_click", { path: window.location.pathname || "/" });
       }
+      if (href.startsWith("mailto:support@bidcheck.au")) {
+        trackEvent("support_contact", { path: window.location.pathname || "/" });
+      }
     }
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);

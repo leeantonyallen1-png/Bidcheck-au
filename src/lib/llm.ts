@@ -4,6 +4,25 @@ const MAX_CHARS = 120_000;
 
 export type LlmEnrichment = EstimatorBriefing;
 
+export type LlmUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+};
+
+let lastUsage: LlmUsage | null = null;
+
+export function takeLastLlmUsage(): LlmUsage | null {
+  const usage = lastUsage;
+  lastUsage = null;
+  return usage;
+}
+
+export function estimateAnthropicCost(inputTokens: number, outputTokens: number): number {
+  return Number(((inputTokens / 1_000_000) * 3 + (outputTokens / 1_000_000) * 15).toFixed(6));
+}
+
 export function llmConfigured(): "openai" | "anthropic" | null {
   if (process.env.OPENAI_API_KEY?.trim()) return "openai";
   if (process.env.ANTHROPIC_API_KEY?.trim()) return "anthropic";
@@ -162,6 +181,15 @@ async function callAnthropic(prompt: string): Promise<string> {
   }
   const data = (await response.json()) as {
     content?: { type: string; text?: string }[];
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
+  const inputTokens = data.usage?.input_tokens ?? 0;
+  const outputTokens = data.usage?.output_tokens ?? 0;
+  lastUsage = {
+    model: anthropicModel(),
+    inputTokens,
+    outputTokens,
+    estimatedCostUsd: estimateAnthropicCost(inputTokens, outputTokens),
   };
   return extractAnthropicText(data.content);
 }

@@ -70,8 +70,13 @@ function SuccessInner() {
   return (
     <div className="wrap report">
       <div className="card">
-        <h2>Billing</h2>
+        <h2>Welcome to BidCheck AU</h2>
         <p>{message}</p>
+        <ol>
+          <li>Open the full report and check every citation against the PDF.</li>
+          <li>Save the company profile so the next scan starts from your licences and insurance.</li>
+          <li>Save the tender, then upload the pack again with any later addendum to compare versions.</li>
+        </ol>
         {confirmation ? (
           <div className="ok">
             <p>
