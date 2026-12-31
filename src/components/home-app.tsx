@@ -92,6 +92,19 @@ export function HomeApp() {
   const [accountProfile, setAccountProfile] = useState<CompanyProfile | null>(null);
 
   useEffect(() => {
+    const pricing = document.getElementById("pricing");
+    if (!pricing) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        trackEvent("pricing_view", { path: "/" });
+        observer.disconnect();
+      }
+    });
+    observer.observe(pricing);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
     setRecent(loadRecentReports());
     const local = resolveBrowserProfile(false);
     setProfile(local.profile);
@@ -227,6 +240,7 @@ export function HomeApp() {
   }
 
   async function checkout(plan: "single" | "monthly") {
+    trackEvent("checkout_start", { path: "/", plan });
     trackEvent("checkout_click", { path: "/", plan });
     setError(null);
     setNote(null);
@@ -309,9 +323,14 @@ export function HomeApp() {
         <div className="wrap hero-grid">
           <div className="hero-copy">
             <p className="eyebrow">WA & Australian tender intelligence</p>
-            <h1>Check a WA tender before you price it.</h1>
+            <h1>Check the tender before you spend days pricing it.</h1>
             <p className="lead">
-              Upload the RFT pack and get a Go/No-Go brief: hard blockers, compliance gaps, returnables and commercial risks.
+              A missed mandatory requirement can waste estimating days, make the bid non-conforming, or leave onerous terms unpriced. BidCheck is a second check. It does not replace reading the documents.
+            </p>
+            <p>
+              <Link className="btn btn-primary" href="/challenge" onClick={() => trackEvent("challenge_start", { path: "/" })}>
+                Try the free Tender Risk Challenge
+              </Link>
             </p>
             <p className="price-privacy-strip hero-strip">
               Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored
@@ -581,6 +600,9 @@ export function HomeApp() {
         <div className="wrap">
           <h2>Straightforward pricing</h2>
           <p className="muted">Pay per tender, or keep the bench moving with unlimited monthly analyses. AUD · No GST charged.</p>
+          <p className="muted">
+            The monthly plan pays off when you price more than one tender: the saved company profile, addendum comparison, action tracking, unlimited scans and weekly tender alerts stay with the account. A single scan is A$79 when you only need one pack checked.
+          </p>
           <p className="muted">No GST charged — not currently registered for GST · ABN 32 699 029 591</p>
           <div className="price-grid">
             <article className="card">

@@ -12,6 +12,8 @@ export const TRACK_EVENT_TYPES = [
   "challenge_complete",
   "challenge_export",
   "challenge_to_checkout",
+  "pricing_view",
+  "checkout_start",
 ] as const;
 
 export type TrackEventType = (typeof TRACK_EVENT_TYPES)[number];

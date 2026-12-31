@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { HomeApp } from "@/components/home-app";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
-const HOME_TITLE = "BidCheck AU | WA RFT compliance check before you price";
+const HOME_TITLE = "BidCheck AU | Check a WA tender before you price it";
 const HOME_DESCRIPTION =
-  "Upload any WA or Australian RFT PDF and get a Go/No-Go scorecard, mandatory compliance matrix, returnable schedules tracker, and commercial red flags in minutes.";
+  "A missed tender requirement can waste estimating days or make a bid non-conforming. Try the free Tender Risk Challenge, then check a real WA or Australian RFT before you price it.";
 
 export const metadata: Metadata = {
   title: HOME_TITLE,
