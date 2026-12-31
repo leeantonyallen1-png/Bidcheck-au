@@ -27,9 +27,11 @@ export function buildReport(options: {
   unreadPages?: string[];
 }): AnalysisReport {
   const { parsed, profile } = options;
-  const compliance = withMissingInformation(
-    withObligations(buildCompliance(parsed, profile), parsed.obligations ?? [], profile),
-    options.missingDocuments ?? null,
+  const compliance = withRegistrationGap(
+    withMissingInformation(
+      dedupeCompliance(withObligations(buildCompliance(parsed, profile), parsed.obligations ?? [], profile)),
+      options.missingDocuments ?? null,
+    ),
   );
   const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
 
@@ -112,10 +114,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: "ABN / ACN provided",
         category: "Identity",
         findingClass: "hard_blocker",
-        status: abnEntered ? "pass" : "check",
+        status: "check",
         detail: abnEntered
-          ? `ABN ${entered} is recorded on the profile (self-reported). Attach the Respondent Information schedule showing the legal name and ABN.`
-          : "The RFT requires a current ABN (and ACN if a company). Attach the Respondent Information schedule showing the legal name, ABN and ACN. BidCheck cannot verify the register from the profile alone.",
+          ? `The profile contains the identifier ${entered}. It still needs to be entered in and submitted with the relevant tender form.`
+          : "The RFT requires a current ABN (and ACN if a company). Enter it on the relevant tender form. BidCheck cannot verify the register from the profile alone.",
+        evidenceState: abnEntered ? "self_reported" : "unverified",
         citation: req.abnCitation,
       }),
     );
@@ -136,8 +139,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
       detail = "Your profile does not say whether Public Liability is held. Unknown cover is not treated as met.";
     } else if (needed != null) {
       if (held >= needed) {
-        status = "pass";
-        detail = `PASS (self-reported): Profile meets $${needed}M — confirm current Certificate of Currency.`;
+        status = "check";
+        detail = `Profile says current, certificate still to attach. Profile meets $${needed} million.`;
       } else if (held === 0 && findingClass !== "desirable") {
         status = "missing";
         findingClass = "hard_blocker";
@@ -166,7 +169,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         status,
         detail,
         citation: req.publicLiabilityCitation,
-        selfReported: status === "pass",
+        selfReported: status === "check" && /Profile says current/.test(detail),
+        evidenceState: /Profile says current/.test(detail) ? "self_reported" : "unverified",
       }),
     );
   }
@@ -184,11 +188,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: `Workers Compensation${parsed.jurisdiction ? ` (${parsed.jurisdiction})` : ""}${limit}`,
         category: "Insurance",
         findingClass: fieldUnknown(profile, profile.workersCompStatus) || profile.workersComp ? req.workersCompStage : "hard_blocker",
-        status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : workersCompCurrent(profile) ? "pass" : profile.workersComp ? "check" : "missing",
+        status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : workersCompCurrent(profile) ? "check" : profile.workersComp ? "check" : "missing",
         detail: fieldUnknown(profile, profile.workersCompStatus)
           ? "Your profile does not say whether Workers Compensation is held. Unknown cover is not treated as met."
           : workersCompCurrent(profile)
-          ? `PASS (self-reported): Workers Compensation is current on your profile. Attach a current certificate of currency covering every worker on the Works.${
+          ? `Profile says current, certificate still to attach. Workers Compensation is current on your profile.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
           : profile.workersComp
@@ -202,6 +206,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
             : `Zero baseline Workers' Compensation cover is a commercial/statutory NO-GO for WA council tenders.${actNote}`,
         citation: req.workersCompCitation,
         selfReported: workersCompCurrent(profile),
+        evidenceState: workersCompCurrent(profile) ? "self_reported" : "unverified",
       }),
     );
   }
@@ -221,8 +226,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
       detail = "Your profile does not say whether Professional Indemnity is held. Unknown cover is not treated as met.";
     } else if (needed != null) {
       if (held >= needed) {
-        status = "pass";
-        detail = `PASS (self-reported): Profile meets $${needed}M PI — confirm current Certificate of Currency.`;
+        status = "check";
+        detail = `Profile says current, certificate still to attach. Profile meets $${needed} million PI.`;
       } else if (req.professionalIndemnityStage === "hard_blocker") {
         status = "missing";
         detail =
@@ -246,7 +251,8 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         status,
         detail,
         citation: req.piCitation,
-        selfReported: status === "pass",
+        selfReported: /Profile says current/.test(detail),
+        evidenceState: /Profile says current/.test(detail) ? "self_reported" : "unverified",
       }),
     );
   }
@@ -560,10 +566,6 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
 }
 
 function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): ComplianceItem[] {
-  const findings = [
-    ...(parsed.obligations ?? []).map((item) => `${item.requirement} ${item.detail} ${item.citation.excerpt}`),
-    ...parsed.redFlags.map((item) => `${item.title} ${item.detail} ${item.citation?.excerpt ?? ""}`),
-  ].join("\n");
   const kept: ComplianceItem[] = [];
   for (const row of items) {
     if (row.category !== "Insurance" && row.category !== "Licence") {
@@ -572,8 +574,13 @@ function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): Com
     }
     const citationText = `${row.citation?.excerpt ?? ""} ${row.requirement}`;
     const carriedByOtherParty = /held by the principal|principal(?:'s| is to| shall) (?:arrange|provide|carry)|head contractor(?:'s| is to| shall) (?:arrange|provide|carry)/i.test(citationText);
-    const mentioned = obligationMentioned(row, findings) || obligationMentioned(row, citationText);
-    if (carriedByOtherParty || !mentioned) {
+    const insuranceType = insuranceTypeOf(row.requirement);
+    const matchingFinding = (parsed.obligations ?? []).find((item) => insuranceTypeOf(`${item.requirement} ${item.detail}`) === insuranceType);
+    const findingText = matchingFinding ? `${matchingFinding.requirement} ${matchingFinding.detail} ${matchingFinding.citation.excerpt}` : "";
+    const carriedByFinding = /held by the principal|principal(?:'s| is to| shall) (?:arrange|provide|carry)|head contractor(?:'s| is to| shall) (?:arrange|provide|carry)/i.test(findingText);
+    const citationMentionsType = insuranceType ? new RegExp(insuranceType.replace(/_/g, "[\\s'-]*"), "i").test(row.citation?.excerpt ?? "") : false;
+    const mentioned = Boolean(matchingFinding) && citationMentionsType;
+    if (carriedByOtherParty || carriedByFinding || !mentioned) {
       parsed.secondaryChecks = [
         ...(parsed.secondaryChecks ?? []),
         { id: `secondary-${row.id}`, requirement: row.requirement, detail: row.detail, citation: row.citation },
@@ -585,11 +592,43 @@ function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): Com
   return kept;
 }
 
-function obligationMentioned(row: ComplianceItem, haystack: string): boolean {
-  const key = row.requirement.replace(/\$.*$/, "").replace(/\(.*?\)/g, "").trim();
-  if (!key) return false;
-  const tokens = key.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token.length > 3);
-  return tokens.some((token) => haystack.toLowerCase().includes(token));
+function insuranceTypeOf(value: string): string | null {
+  if (/public liability/i.test(value)) return "public liability";
+  if (/workers.?compensation/i.test(value)) return "workers compensation";
+  if (/professional indemnity/i.test(value)) return "professional indemnity";
+  if (/contract works/i.test(value)) return "contract works";
+  if (/motor|plant/i.test(value)) return "motor vehicle";
+  if (/electrical/i.test(value)) return "electrical";
+  if (/plumb/i.test(value)) return "plumbing";
+  if (/builder/i.test(value)) return "builder";
+  return null;
+}
+
+function dedupeCompliance(items: ComplianceItem[]): ComplianceItem[] {
+  const kept: ComplianceItem[] = [];
+  for (const item of items) {
+    if (kept.some((existing) => existing.requirement.toLowerCase() === item.requirement.toLowerCase())) continue;
+    kept.push(item);
+  }
+  return kept;
+}
+
+function withRegistrationGap(items: ComplianceItem[]): ComplianceItem[] {
+  const registration = items.find((item) => /portal|prequal|registration/i.test(item.requirement) && item.status !== "pass");
+  if (!registration) return items;
+  if (items.some((item) => item.findingClass === "missing_information" && /registration/i.test(item.requirement))) return items;
+  return [
+    {
+      id: "missing-registration",
+      requirement: "Registration status unconfirmed",
+      category: "Missing Information",
+      findingClass: "missing_information",
+      status: "check",
+      detail: `${registration.requirement} cannot be confirmed from the uploaded documents.`,
+      citation: registration.citation,
+    },
+    ...items,
+  ];
 }
 
 function assessmentDate(profile: CompanyProfile): Date {
@@ -622,6 +661,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
       citation: obligation.citation,
       selfReported: evaluated.selfReported,
       profileCheck: obligation.profileCheck ?? "document",
+      evidenceState: evaluated.selfReported ? "self_reported" : "unverified",
     });
   }
   return next;
@@ -745,7 +785,7 @@ function scoreTender(
 
   const highFlags = parsed.redFlags.filter((flag) => flag.severity === "high");
   if (highFlags.length) {
-    reasons.push(`Commercial red flags to price: ${highFlags.map((flag) => flag.title).join(", ")}.`);
+    reasons.push(`Commercial red flags to price: ${summariseRisks(highFlags)}.`);
   }
 
   for (const date of parsed.dates) {
@@ -776,8 +816,12 @@ function scoreTender(
     verdict = "CONDITIONAL";
   }
 
-  if (hardBlockers.length) {
-    reasons.unshift(...hardBlockers.slice(0, 3));
+  const unresolvedMandatory = compliance
+    .filter((row) => row.findingClass === "hard_blocker" && row.status !== "pass")
+    .filter((row) => !hardBlockers.some((blocker) => blocker.includes(row.requirement)))
+    .slice(0, 3);
+  if (unresolvedMandatory.length) {
+    reasons.unshift(`Unresolved mandatory requirements: ${unresolvedMandatory.map((row) => row.requirement).join(", ")}.`);
   }
 
   if (missingDocuments) {
@@ -870,19 +914,15 @@ function evaluateObligation(
   profile: CompanyProfile,
 ): { status: ComplianceItem["status"]; detail: string; selfReported: boolean } {
   const text = `${obligation.requirement} ${obligation.detail}`;
-  const documentTask = obligation.profileCheck === "document" || /\b(?:complete|sign|submit|attach|lodge|prepare|provide a copy)\b/i.test(text);
-  if (documentTask && obligation.profileCheck !== "public_liability" && obligation.profileCheck !== "workers_compensation" && obligation.profileCheck !== "electrical_licence") {
-    return { status: "check", detail: obligation.detail, selfReported: false };
-  }
-  if (obligation.profileCheck === "workers_compensation" && workersCompCurrent(profile) && !documentTask) {
-    return { status: "pass", detail: "PASS (self-reported): current Workers Compensation is marked on the profile. Attach the certificate as a separate lodgement task.", selfReported: true };
+  if (obligation.profileCheck === "workers_compensation" && workersCompCurrent(profile)) {
+    return { status: "check", detail: "Profile says current, certificate still to attach.", selfReported: true };
   }
   const threshold = Number(text.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? "");
-  if (obligation.profileCheck === "public_liability" && Number.isFinite(threshold) && profileLiabilityMillions(profile) >= threshold && !documentTask) {
-    return { status: "pass", detail: `PASS (self-reported): Public Liability on the profile meets the $${threshold} million tender threshold. Attach the certificate as a separate lodgement task.`, selfReported: true };
+  if (obligation.profileCheck === "public_liability" && Number.isFinite(threshold) && profileLiabilityMillions(profile) >= threshold) {
+    return { status: "check", detail: `Profile says current, certificate still to attach. Profile meets the $${threshold} million tender threshold.`, selfReported: true };
   }
-  if (obligation.profileCheck === "electrical_licence" && profile.electricalLicence && !documentTask) {
-    return { status: "pass", detail: "PASS (self-reported): electrical licence is marked on the profile. Attach the licence as a separate lodgement task.", selfReported: true };
+  if (obligation.profileCheck === "electrical_licence" && profile.electricalLicence) {
+    return { status: "check", detail: "Profile says current, certificate still to attach.", selfReported: true };
   }
   return { status: "check", detail: obligation.detail, selfReported: false };
 }

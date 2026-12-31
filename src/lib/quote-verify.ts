@@ -95,31 +95,47 @@ function originalIndex(pageText: string, normalisedHaystack: string, normalisedI
 
 function governingClause(pageText: string, quoteIndex: number, claimed?: string | null): string | null {
   const index = clauseIndex(pageText);
-  const enclosing = [...index].reverse().find((entry) => entry.offset <= quoteIndex) ?? null;
-  if (claimed && enclosing && headingsMatch(claimed, enclosing.label)) return formatClause(enclosing, index);
-  if (claimed && index.some((entry) => headingsMatch(claimed, entry.label) && entry.offset <= quoteIndex)) {
-    const hit = [...index].reverse().find((entry) => headingsMatch(claimed, entry.label) && entry.offset <= quoteIndex);
-    if (hit) return formatClause(hit, index);
+  const enclosing = innermostClause(index, quoteIndex);
+  if (claimed) {
+    const claimedHit = index.find((entry) => headingsMatch(claimed, entry.label) && entry.offset <= quoteIndex && quoteIndex < entry.end);
+    if (claimedHit) return formatClause(claimedHit, index);
   }
   if (enclosing) return formatClause(enclosing, index);
-  return null;
+  const cover = pageText.slice(0, 240).match(/\b(?:Form of Tender|Returnable Schedule|Cover|Invitation to Tender)[^\n]{0,40}/i)?.[0];
+  return cover?.trim() ?? null;
 }
 
-type ClauseHit = { label: string; offset: number; parent: string | null };
+function innermostClause(index: ClauseHit[], quoteIndex: number): ClauseHit | null {
+  const containing = index.filter((entry) => entry.offset <= quoteIndex && quoteIndex < entry.end);
+  return containing.sort((a, b) => b.offset - a.offset)[0] ?? index.filter((entry) => entry.offset <= quoteIndex).at(-1) ?? null;
+}
+
+type ClauseHit = { label: string; offset: number; end: number; parent: string | null };
 
 function clauseIndex(pageText: string): ClauseHit[] {
+  if (/^\s*(?:contents|table of contents)\b/i.test(pageText.slice(0, 80))) return [];
   const pattern =
-    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|Addendum)\s+[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|(?:AD)[-.\s]?\d+(?:\.\d+)*|[A-Z]\d+(?:\.\d+)*|\d+(?:\.\d+){1,3})(?=\s|[.:)\-]|$)/gi;
+    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|Note|Addendum|Form)\s+[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|(?:AD)[-.\s]?\d+(?:\.\d+)*|[A-Z]\d+(?:\.\d+)*|\d+(?:\.\d+){1,3}|\[\d+\]|\*\d+)(?=\s|[.:)\-]|$)/gi;
   const hits: ClauseHit[] = [];
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(pageText))) {
     const label = match[1].replace(/\s+/g, " ").trim();
     if (!isClauseIdentifier(label)) continue;
     if (isCrossReference(pageText, match.index, label)) continue;
-    const parent = [...hits].reverse().find((entry) => isParentHeading(entry.label))?.label ?? null;
-    hits.push({ label, offset: match.index, parent });
+    if (isContentsLine(pageText, match.index)) continue;
+    const parentHit = [...hits].reverse().find((entry) => isParentHeading(entry.label) && entry.offset < match!.index);
+    hits.push({ label, offset: match.index, end: pageText.length, parent: parentHit?.label ?? null });
+  }
+  for (let i = 0; i < hits.length; i += 1) {
+    hits[i].end = hits[i + 1]?.offset ?? pageText.length;
   }
   return hits;
+}
+
+function isContentsLine(text: string, index: number): boolean {
+  const lineStart = text.lastIndexOf("\n", index) + 1;
+  const line = text.slice(lineStart, text.indexOf("\n", index) >= 0 ? text.indexOf("\n", index) : text.length);
+  return /\.{3,}\s*\d+\s*$/.test(line) || /\bcontents\b/i.test(line);
 }
 
 function isClauseIdentifier(label: string): boolean {

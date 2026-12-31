@@ -49,8 +49,8 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
     item.name,
     item.required ? "Required" : "If applicable",
     item.done ? "Yes" : "No",
-    item.owner,
-    item.dueDate,
+    item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : ""),
+    [item.dueDate, item.dueTime, item.dueTimezone].filter(Boolean).join(" "),
     formatCitation(item.citation, multiFile),
     note,
   ]);

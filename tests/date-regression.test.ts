@@ -200,7 +200,8 @@ describe("Date regression and leftover extraction", () => {
       source: "upload",
       includeLlm: false,
     });
-    assert.equal(report.compliance.find((item) => item.id === "abn")?.status, "pass");
+    assert.equal(report.compliance.find((item) => item.id === "abn")?.status, "check");
+    assert.match(report.compliance.find((item) => item.id === "abn")?.detail ?? "", /profile contains the identifier/i);
     assert.match(profileSummaryLine({ ...UNKNOWN_PROFILE, waBasedStatus: "unknown" }), /Unknown/);
   });
 

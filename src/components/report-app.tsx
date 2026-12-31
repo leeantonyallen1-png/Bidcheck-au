@@ -63,6 +63,7 @@ import {
   highRedFlagCount,
   needsCapabilityStatement,
   shortDateLabel,
+  supersededDateWording,
 } from "@/lib/report-facts";
 import {
   emptyTrackState,
@@ -480,11 +481,13 @@ export function ReportApp({
       ) : null}
 
       <section className="report-hero" id="summary">
-        <ScoreArc score={report.score} verdict={report.preview ? "CONDITIONAL" : report.verdict} />
+        {report.preview ? null : <ScoreArc score={report.score} verdict={report.verdict} />}
         <div>
-          <span className={`badge ${report.preview ? "CONDITIONAL" : report.verdict}`}>
-            {report.preview ? "Preliminary" : report.verdict}
+          {report.preview ? null : (
+          <span className={`badge ${report.verdict}`}>
+            {report.verdict}
           </span>
+          )}
           {sampleLanding ? (
             <>
               <h1 style={{ margin: "8px 0" }}>Free sample WA council RFT report</h1>
@@ -523,6 +526,7 @@ export function ReportApp({
             <span>{report.analysisLabel ?? (report.analysisMode === "ai" ? "AI extraction, quotes verified" : "AU/WA procurement parser")}</span>
           </p>
           <p>{report.summary}</p>
+          {report.paidAnalysisNote ? <p className="muted">{report.paidAnalysisNote}</p> : null}
         </div>
       </section>
 
@@ -532,9 +536,9 @@ export function ReportApp({
             <CalendarDays size={16} strokeWidth={1.75} />
             {close.timezone || report.timezoneLabel || "Closing"}
           </div>
-          <strong>{close.value}</strong>
+          <strong>{report.preview ? "Available in the full report" : close.value}</strong>
           {report.preview ? (
-            <em>Preliminary date — paid analysis verifies the close</em>
+            <em>Closing date available in the full report</em>
           ) : close.closed ? (
             <em className="closed-badge">CLOSED</em>
           ) : close.daysLeft !== null ? (
@@ -571,8 +575,10 @@ export function ReportApp({
             <div className="tally">
               <span><i className="dot pass" />{tally.pass} Pass</span>
               <span><i className="dot check" />{tally.check} Check</span>
-              <span><i className="dot missing" />{tally.missing} Missing</span>
-              <span>{tally.missingDocuments} missing documents</span>
+              {tally.missing > 0 ? <span><i className="dot missing" />{tally.missing} Missing compliance items</span> : null}
+              <span>Missing documents: {tally.missingDocuments}</span>
+              {tally.optional > 0 ? <span>Optional: {tally.optional}</span> : null}
+              {tally.selfReported > 0 ? <span>Self-reported: {tally.selfReported}</span> : null}
             </div>
           )}
         </article>
@@ -650,7 +656,7 @@ export function ReportApp({
                 {item.label}
                 {item.mandatory ? " · mandatory" : ""}
               </strong>
-              <div className="nums">{shortDateLabel(item.value)}</div>
+              <div className="nums">{report.preview ? "Available in the full report" : shortDateLabel(item.value)}</div>
               <div className="cite">
                 {item.timezone ? `${item.timezone} · ` : ""}
                 {item.calendarNote ? `${item.calendarNote} · ` : ""}
@@ -658,7 +664,7 @@ export function ReportApp({
               </div>
               {item.supersededValue ? (
                 <div className="cite">
-                  Superseded by {item.supersededBy ?? "Addendum"}: {shortDateLabel(item.supersededValue)}
+                  {supersededDateWording(item)}
                   {item.supersededCitation ? ` · ${citeLabel(item.supersededCitation, report)}` : ""}
                 </div>
               ) : null}
@@ -1051,7 +1057,7 @@ function RecentSwitcher({ recent, currentId }: { recent: RecentReport[]; current
           }}
         >
           <strong className="nums">
-            {item.verdict} · {item.score}
+            {item.preview ? "Preliminary preview - full report not yet unlocked" : `${item.verdict} · ${item.score}`}
           </strong>
           <span>
             {item.fictionalSample ? "[SAMPLE] " : ""}

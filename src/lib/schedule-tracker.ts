@@ -11,6 +11,8 @@ export type TrackedSchedule = ScheduleItem & ScheduleTrackState & {
   custom?: boolean;
   suggestedOwner?: string | null;
   suggestedDueDate?: string | null;
+  dueTime?: string | null;
+  dueTimezone?: string | null;
 };
 
 export type ScheduleTracker = {
@@ -49,7 +51,8 @@ export function saveScheduleTracker(reportId: string, tracker: ScheduleTracker):
 }
 
 export function trackedSchedules(report: AnalysisReport, tracker: ScheduleTracker): TrackedSchedule[] {
-  const suggestedDue = isoDateFromValue(report.dates.find((date) => date.id === "closing")?.value ?? "");
+  const closing = report.dates.find((date) => date.id === "closing");
+  const suggestedDue = isoDateFromValue(closing?.value ?? "");
   return [...report.schedules, ...tracker.custom].map((item) => {
     const state = tracker.states[item.id] ?? emptyTrackState();
     return {
@@ -57,6 +60,8 @@ export function trackedSchedules(report: AnalysisReport, tracker: ScheduleTracke
       ...state,
       owner: state.owner,
       dueDate: state.dueDate || suggestedDue,
+      dueTime: closing?.time ?? null,
+      dueTimezone: closing?.timezone ?? report.timezoneLabel ?? null,
       suggestedOwner: state.owner ? null : "Estimator",
       suggestedDueDate: state.dueDate ? null : suggestedDue || null,
       custom: tracker.custom.some((custom) => custom.id === item.id),

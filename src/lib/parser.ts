@@ -676,8 +676,22 @@ type ResolvedDate = {
 function resolveEventDate(excerpt: string, pageText: string, index: number): ResolvedDate | null {
   const sentence = sentenceAt(pageText, index);
   const line = lineAt(pageText, index);
-  if (/\b(?:withdrawn|no longer applies|cancelled|canceled)\b/i.test(`${sentence} ${line}`)) return null;
+  const withdrawn = /\b(?:withdrawn|no longer applies|cancelled|canceled)\b/i.test(`${sentence} ${line}`);
   const fromHit = pageText.slice(index, index + 360);
+  if (withdrawn) {
+    const replacement = fromHit
+      .split(/(?<=\.)\s+/)
+      .find((part) => parseAuDate(part) && !/\b(?:withdrawn|no longer applies|cancelled|canceled)\b/i.test(part));
+    if (!replacement) return null;
+    const display = formatEventDate(replacement);
+    if (!display) return null;
+    return {
+      display,
+      key: `${parseAuDate(display)?.getTime() ?? ""}|${clockKey(display)}`,
+      unchanged: false,
+      supersededDisplay: null,
+    };
+  }
   const sentenceFromHit = sentence.slice(Math.max(0, sentence.toLowerCase().indexOf(fromHit.slice(0, 24).toLowerCase())));
   const local = parseAuDate(sentenceFromHit) ? sentenceFromHit : parseAuDate(line) && /briefing|site |questions|close/i.test(line) ? line : fromHit;
   const window = eventSlice(local.replace(/\s+/g, " ") || excerpt);

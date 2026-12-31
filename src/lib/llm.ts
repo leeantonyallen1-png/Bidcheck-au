@@ -87,7 +87,7 @@ export async function enrichWithLlm(pages: PageText[], context?: LlmContext): Pr
     : "Profile: not supplied.";
   const prompt = `You are assisting Australian construction estimators reviewing a Request for Tender.
 Read the extracted RFT excerpts and return JSON only, with keys:
-- summary: 3-5 separate short sentences covering scope, close, eligibility and bid risk. Use one fact per sentence.
+- summary: a JSON string, or an array of 3-5 short sentence strings, covering scope, close, eligibility and bid risk. Use one fact per sentence.
 - clarificationQuestions: array of exactly 3 clarification questions for the portal named in the documents, or for the buyer's tender portal if none is named
 - takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
 Use the EFFECTIVE DATES below. Addendum dates override conflicting base-document dates.
@@ -248,6 +248,10 @@ async function callAnthropic(prompt: string): Promise<string> {
   return extractAnthropicText(data.content);
 }
 
+export function parseEnrichmentForTest(raw: string): LlmEnrichment | null {
+  return parseEnrichment(raw);
+}
+
 function parseEnrichment(raw: string): LlmEnrichment | null {
   const jsonText = stripJsonFences(raw);
   try {
@@ -257,7 +261,12 @@ function parseEnrichment(raw: string): LlmEnrichment | null {
       takeaways?: unknown;
       extraReasons?: unknown;
     };
-    const summary = typeof parsed.summary === "string" ? clipAtSentence(parsed.summary, 1200) : "";
+    const summarySource = Array.isArray(parsed.summary)
+      ? parsed.summary.filter((item): item is string => typeof item === "string" && item.trim().length > 0).join(" ")
+      : typeof parsed.summary === "string"
+        ? parsed.summary
+        : "";
+    const summary = summarySource ? clipAtSentence(summarySource, 1200) : "";
     const clarificationQuestions = asStringList(parsed.clarificationQuestions, 3);
     const takeaways = asStringList(parsed.takeaways ?? parsed.extraReasons, 3);
     if (!summary) {

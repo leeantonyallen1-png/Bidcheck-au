@@ -97,7 +97,7 @@ export async function analysePdfPack(options: {
       console.error("Structured extraction failed", error instanceof Error ? error.message : "unknown error");
     }
   }
-  const llm =
+  let llm =
     options.includeLlm === true && !reducedAccuracy
       ? await enrichWithLlm(pages, {
           dates: parsed.dates,
@@ -107,6 +107,15 @@ export async function analysePdfPack(options: {
           pagesNotAnalysed: omitted,
         })
       : null;
+  if (options.includeLlm === true && !reducedAccuracy && !llm) {
+    llm = await enrichWithLlm(pages, {
+      dates: parsed.dates,
+      profile,
+      missingDocuments: structuredMissing,
+      unreadDocuments,
+      pagesNotAnalysed: omitted,
+    });
+  }
   const report = buildReport({
     parsed,
     profile,
@@ -135,8 +144,11 @@ export async function analysePdfPack(options: {
   } else if (options.includeLlm === true) {
     report.analysisMode = "ai";
     report.analysisLabel = "AI extraction, quotes verified";
-    report.paidAnalysisNote = "The free preview was a preliminary parser signal. This paid analysis verifies every item against the uploaded documents.";
-    report.reasons = [report.paidAnalysisNote, ...report.reasons];
+    report.paidAnalysisNote = "The free preview was a preliminary parser signal. This paid analysis checks the uploaded documents; confirm every citation before lodging.";
+  }
+  if (options.includeLlm === true && !report.briefing) {
+    report.briefing = fallbackBriefing(report);
+    report.paidAnalysisNote = `${report.paidAnalysisNote ?? ""} Briefing fallback was used because the notes call did not return usable text.`.trim();
   }
   const structuredUsage = takeStructuredUsage();
   const notesUsage = takeLastLlmUsage();
@@ -152,8 +164,29 @@ export async function analysePdfPack(options: {
   return report;
 }
 
+function fallbackBriefing(report: AnalysisReport): NonNullable<AnalysisReport["briefing"]> {
+  const closing = report.dates.find((item) => item.id === "closing")?.value ?? "the closing time in the tender";
+  const missing = report.missingDocuments?.references.slice(0, 2).join(" and ");
+  return {
+    summary: [
+      `${report.principal} invited tenders for ${report.tenderTitle}.`,
+      `The controlling close is ${closing}.`,
+      missing ? `Pricing or submission still depends on ${missing}.` : "No missing source document was confirmed from the uploaded pack.",
+    ].join(" "),
+    clarificationQuestions: [
+      "Please confirm the current closing time and any addenda issued after the uploaded pack.",
+      "Please confirm which returnables are mandatory and which are optional.",
+      "Please confirm the insurance certificates required at lodgement.",
+    ],
+    takeaways: [
+      "Price only after the missing source documents are checked.",
+      "Keep certificate lodgement separate from profile answers.",
+      "Diary the verified closing time, not a superseded date.",
+    ],
+  };
+}
+
 export function toPreviewReport(report: AnalysisReport): AnalysisReport {
-  const closing = report.dates.find((item) => item.id === "closing") ?? null;
   const addenda = (report.fileNames ?? []).filter((name) => /addendum/i.test(name)).length;
   const topics = [
     report.dates.length ? "dates" : null,
@@ -167,25 +200,27 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     analysisLabel: "Preliminary parser preview",
     engine: "deterministic",
     verdict: "CONDITIONAL",
+    score: 0,
     hardBlockerOverride: false,
     reasons: [
-      "Preliminary signal only. The paid analysis verifies every item against the uploaded documents.",
-      `${report.pageCount} document page${report.pageCount === 1 ? "" : "s"} read. ${addenda} addendum file${addenda === 1 ? "" : "s"} detected. Topics found: ${topics.join(", ") || "none yet"}.`,
+      "Preliminary preview. The score, verdict and closing date will be available in the full report.",
+      `${report.fileNames?.length ?? 1} document${(report.fileNames?.length ?? 1) === 1 ? "" : "s"} and ${report.pageCount} page${report.pageCount === 1 ? "" : "s"} read. ${addenda} addendum file${addenda === 1 ? "" : "s"} detected. Topics found: ${topics.join(", ") || "none yet"}.`,
     ],
     blockers: [],
     hardBlockers: [],
-    dates: closing ? [{ ...closing, citation: null }] : [],
+    dates: [],
     compliance: [],
     schedules: [],
     redFlags: [],
     briefing: null,
-    missingDocuments: report.missingDocuments,
-    incompletePack: Boolean(report.incompletePack || report.missingDocuments),
+    missingDocuments: null,
+    incompletePack: false,
     highRedFlagCount: 0,
     redFlagCount: 0,
     returnableScheduleCount: 0,
-    previewNote: "This unpaid preview is a preliminary parser signal. It does not show a definitive verdict, closed status, or exact red-flag and returnable counts. The paid analysis verifies every item.",
-    summary: `${report.principal} — ${report.tenderTitle}. Preliminary signal only. The paid analysis verifies every item.`,
+    evaluationCriteria: [],
+    previewNote: "Preliminary preview - full report not yet unlocked. The score, verdict and closing date will be available in the full report.",
+    summary: `${report.principal} — ${report.tenderTitle}. Preliminary preview. The score, verdict and closing date will be available in the full report.`,
   };
 }
 

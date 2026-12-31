@@ -723,7 +723,7 @@ export function HomeApp() {
                 {recent.map((item) => (
                   <button key={item.id} type="button" className="recent-item" onClick={() => openRecent(item.id)}>
                     <strong className="nums">
-                      {item.verdict} · {item.score}
+                      {item.preview ? "Preliminary preview - full report not yet unlocked" : `${item.verdict} · ${item.score}`}
                     </strong>
                     <span>
                       {item.fictionalSample ? "[SAMPLE] " : ""}

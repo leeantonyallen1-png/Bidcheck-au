@@ -109,6 +109,7 @@ export type ComplianceItem = {
   citation: Citation | null;
   selfReported?: boolean;
   profileCheck?: ProfileCheck;
+  evidenceState?: "unverified" | "self_reported" | "verified" | "user_completed";
 };
 
 export type ScheduleItem = {

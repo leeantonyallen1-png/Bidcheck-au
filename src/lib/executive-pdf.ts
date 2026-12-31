@@ -148,14 +148,14 @@ export async function buildExecutivePdf(
     writer.section("Returnable schedules");
     const tracked = schedules.length
       ? schedules
-      : report.schedules.map((item) => ({ ...item, done: false, owner: "", dueDate: "" }));
+      : report.schedules.map((item) => ({ ...item, done: false, owner: "", dueDate: "", suggestedOwner: "Estimator", dueTime: null, dueTimezone: null }));
     if (!tracked.length) writer.paragraph("No returnable schedules were clearly listed.");
     tracked.forEach((item) => {
       writer.paragraph(
         `${item.done ? "Done" : "Open"}  ·  ${item.required ? "Required" : "If applicable"}  ·  ${item.name}`,
       );
       writer.muted(
-        `Owner: ${item.owner.trim() || "Unassigned"}  ·  Due: ${item.dueDate || "Not set"}  ·  ${formatCitation(item.citation, multiFile)}${
+        `Owner: ${item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : "Unassigned")}  ·  Due: ${[item.dueDate, item.dueTime, item.dueTimezone].filter(Boolean).join(" ") || "Not set"}  ·  ${formatCitation(item.citation, multiFile)}${
           item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""
         }`,
       );

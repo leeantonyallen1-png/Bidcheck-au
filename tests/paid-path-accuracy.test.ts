@@ -235,7 +235,7 @@ describe("Paid-path accuracy regressions", () => {
     });
     const isoReasons = report.reasons.filter((reason) => /ISO 45001/i.test(reason));
     assert.equal(isoReasons.length, 1);
-    const shown = shownCompliance(report);
+    const shown = shownCompliance(report).filter((item) => item.findingClass !== "desirable");
     const tally = complianceTally(report);
     assert.equal(tally.pass + tally.check + tally.missing, shown.length);
     assert.equal(
