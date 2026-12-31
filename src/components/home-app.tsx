@@ -19,8 +19,9 @@ import {
 import {
   applyAccountProfile,
   markSessionOverride,
+  clearSessionOverride,
+  profileForFreshAnalysis,
   profileSourceLabel,
-  resolveBrowserProfile,
   type ProfileSource,
 } from "@/lib/profile-state";
 import { savePendingPack } from "@/lib/pending-pack";
@@ -71,8 +72,9 @@ const TRI_OPTIONS: { id: TriState; label: string }[] = [
 
 const LOADING_STEPS = [
   "Extracting PDF pages",
-  "Checking WA compliance & AWST dates",
-  "Reviewing commercial red flags & AI notes",
+  "Reading the full tender pack",
+  "Checking citations and key dates",
+  "Preparing the decision brief",
 ];
 
 type BillingStatus = {
@@ -116,18 +118,18 @@ export function HomeApp() {
 
   useEffect(() => {
     setRecent(loadRecentReports());
-    const local = resolveBrowserProfile(false);
-    setProfile(local.source === "default" ? UNKNOWN_PROFILE : local.profile);
-    setProfileSource(local.source);
+    clearSessionOverride();
+    setProfile(UNKNOWN_PROFILE);
+    setProfileSource("default");
     fetch("/api/auth/me")
       .then((response) => response.json())
       .then((data: { signedIn?: boolean; analysisProfile?: CompanyProfile; profile?: { plLimit?: string } }) => {
         const account = data.signedIn && data.analysisProfile && !data.analysisProfile.profileUnknown ? data.analysisProfile : null;
         setSignedIn(Boolean(data.signedIn));
         setAccountProfile(account);
-        const resolved = resolveBrowserProfile(Boolean(data.signedIn), account);
-        setProfile(account || resolved.source !== "default" ? resolved.profile : UNKNOWN_PROFILE);
-        setProfileSource(account ? resolved.source : data.signedIn ? "default" : resolved.source);
+        const fresh = profileForFreshAnalysis(Boolean(data.signedIn), account);
+        setProfile(fresh.source === "account" ? fresh.profile : UNKNOWN_PROFILE);
+        setProfileSource(fresh.source);
       })
       .catch(() => undefined);
     fetch("/api/status")
@@ -139,11 +141,13 @@ export function HomeApp() {
   useEffect(() => {
     if (!busy) return;
     setStep(0);
-    const first = window.setTimeout(() => setStep(1), 3500);
-    const second = window.setTimeout(() => setStep(2), 9000);
+    const first = window.setTimeout(() => setStep(1), 4000);
+    const second = window.setTimeout(() => setStep(2), 20000);
+    const third = window.setTimeout(() => setStep(3), 45000);
     return () => {
       window.clearTimeout(first);
       window.clearTimeout(second);
+      window.clearTimeout(third);
     };
   }, [busy]);
 
@@ -181,6 +185,13 @@ export function HomeApp() {
     applyAccountProfile(accountProfile);
     setProfile(accountProfile);
     setProfileSource("account");
+  }
+
+  function updateLicence(index: number, patch: Partial<{ name: string; jurisdiction: string; expiry?: string }>) {
+    const licences = [...(profile.licences ?? [])];
+    const current = licences[index] ?? { name: "", jurisdiction: "" };
+    licences[index] = { ...current, ...patch };
+    update("licences", licences);
   }
 
   function update<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
@@ -241,6 +252,7 @@ export function HomeApp() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Analysis failed.");
       persistReport(data.report);
+      clearSessionOverride();
       router.push("/report");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Analysis failed.");
@@ -487,22 +499,38 @@ export function HomeApp() {
                     Workers compensation jurisdiction
                     <input value={profile.workersCompJurisdiction ?? ""} onChange={(event) => update("workersCompJurisdiction", event.target.value)} />
                   </label>
-                  <label>
-                    Licences, one per line: name | jurisdiction | YYYY-MM-DD
-                    <textarea
-                      value={(profile.licences ?? []).map((item) => `${item.name} | ${item.jurisdiction} | ${item.expiry ?? ""}`).join("\n")}
-                      onChange={(event) =>
-                        update(
-                          "licences",
-                          event.target.value
-                            .split("\n")
-                            .map((line) => line.split("|").map((part) => part.trim()))
-                            .filter((parts) => parts[0])
-                            .map((parts) => ({ name: parts[0] ?? "", jurisdiction: parts[1] ?? "", expiry: parts[2] || undefined })),
-                        )
-                      }
-                    />
-                  </label>
+                  <div className="licence-rows">
+                    <strong>Licences</strong>
+                    {(profile.licences ?? []).map((licence, index) => (
+                      <div key={index} className="licence-row">
+                        <input
+                          aria-label={`Licence ${index + 1} name`}
+                          value={licence.name}
+                          onChange={(event) => updateLicence(index, { name: event.target.value })}
+                        />
+                        <input
+                          aria-label={`Licence ${index + 1} jurisdiction`}
+                          value={licence.jurisdiction}
+                          onChange={(event) => updateLicence(index, { jurisdiction: event.target.value })}
+                        />
+                        <input
+                          aria-label={`Licence ${index + 1} expiry`}
+                          type="date"
+                          value={licence.expiry ?? ""}
+                          onChange={(event) => updateLicence(index, { expiry: event.target.value || undefined })}
+                        />
+                        <button type="button" onClick={() => update("licences", (profile.licences ?? []).filter((_, itemIndex) => itemIndex !== index))}>
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => update("licences", [...(profile.licences ?? []), { name: "", jurisdiction: "" }])}
+                    >
+                      Add licence
+                    </button>
+                  </div>
                   <label>
                     Company name
                     <input

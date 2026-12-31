@@ -1,4 +1,4 @@
-import { anthropicModel, estimateAnthropicCost, llmConfigured, stripJsonFences } from "./llm";
+import { anthropicModel, buildAnthropicRequest, estimateAnthropicCost, extractAnthropicText, llmConfigured, stripJsonFences } from "./llm";
 import type { PageText } from "./types";
 
 export type CitedItem = {
@@ -98,7 +98,14 @@ export async function extractStructured(pages: PageText[]): Promise<StructuredEx
     const result = caller ? await caller(prompt) : await callConfiguredModel(prompt);
     inputTokens += result.usage.inputTokens;
     outputTokens += result.usage.outputTokens;
-    const parsed = parseExtraction(result.text);
+    let parsed = parseExtraction(result.text);
+    if (!parsed) {
+      const retryPrompt = `${prompt}\n\nReturn only JSON. Do not include markdown fences or any prose before the JSON object.`;
+      const retry = caller ? await caller(retryPrompt) : await callConfiguredModel(retryPrompt);
+      inputTokens += retry.usage.inputTokens;
+      outputTokens += retry.usage.outputTokens;
+      parsed = parseExtraction(retry.text);
+    }
     if (!parsed) return null;
     parts.push(parsed);
   }
@@ -138,6 +145,10 @@ DOCUMENTS:
 ${dossier}`;
 }
 
+export function buildStructuredAnthropicRequest(prompt: string) {
+  return buildAnthropicRequest(prompt, 8192);
+}
+
 async function callConfiguredModel(prompt: string): Promise<{ text: string; usage: ExtractionUsage }> {
   const provider = llmConfigured();
   if (provider !== "anthropic") throw new Error("structured extraction requires the Anthropic model");
@@ -150,23 +161,19 @@ async function callConfiguredModel(prompt: string): Promise<{ text: string; usag
       "anthropic-version": "2023-06-01",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model: anthropicModel(),
-      max_tokens: 8000,
-      temperature: 0,
-      messages: [{ role: "user", content: prompt }],
-    }),
-    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify(buildStructuredAnthropicRequest(prompt)),
+    signal: AbortSignal.timeout(150_000),
   });
-  if (!response.ok) throw new Error("anthropic failed");
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    console.error("Structured extraction failed", response.status, detail.slice(0, 2000));
+    throw new Error("anthropic failed");
+  }
   const data = (await response.json()) as {
-    content?: Array<{ type?: string; text?: string }>;
+    content?: Array<{ type?: string; text?: string; thinking?: string }>;
     usage?: { input_tokens?: number; output_tokens?: number };
   };
-  const text = (data.content ?? [])
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("\n");
+  const text = extractAnthropicText(data.content);
   const inputTokens = data.usage?.input_tokens ?? 0;
   const outputTokens = data.usage?.output_tokens ?? 0;
   return {
@@ -182,7 +189,7 @@ async function callConfiguredModel(prompt: string): Promise<{ text: string; usag
 
 export function parseExtraction(raw: string): StructuredExtraction | null {
   try {
-    const parsed = JSON.parse(stripJsonFences(raw)) as Partial<StructuredExtraction>;
+    const parsed = JSON.parse(jsonObjectFrom(raw)) as Partial<StructuredExtraction>;
     if (!parsed || typeof parsed !== "object") return null;
     return {
       principal: typeof parsed.principal === "string" ? parsed.principal : "",
@@ -216,6 +223,14 @@ export function parseExtraction(raw: string): StructuredExtraction | null {
   } catch {
     return null;
   }
+}
+
+export function jsonObjectFrom(raw: string): string {
+  const stripped = stripJsonFences(raw);
+  const start = stripped.indexOf("{");
+  const end = stripped.lastIndexOf("}");
+  if (start < 0 || end <= start) return stripped;
+  return stripped.slice(start, end + 1);
 }
 
 function items(value: unknown): CitedItem[] {

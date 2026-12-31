@@ -28,7 +28,10 @@ export function closingFacts(report: AnalysisReport): ClosingFacts {
   const raw = closing?.value ?? "Closing date not extracted";
   const value = shortDateLabel(raw);
   const parsed = parseLooseDate(raw);
-  const daysLeft = parsed ? daysUntilClose(parsed) : null;
+  const assessment = report.assessmentDate && /^\d{4}-\d{2}-\d{2}$/.test(report.assessmentDate)
+    ? new Date(`${report.assessmentDate}T00:00:00`)
+    : new Date();
+  const daysLeft = parsed ? daysUntilClose(parsed, assessment) : null;
   return {
     label: closing?.label ?? "Tender closing",
     value,

@@ -45,14 +45,14 @@ export function anthropicModel(): string {
   return process.env.ANTHROPIC_MODEL?.trim() || "claude-sonnet-5-6";
 }
 
-export function buildAnthropicRequest(prompt: string): {
+export function buildAnthropicRequest(prompt: string, maxTokens = 6144): {
   model: string;
   max_tokens: number;
   messages: Array<{ role: "user"; content: string }>;
 } {
   return {
     model: anthropicModel(),
-    max_tokens: 6144,
+    max_tokens: maxTokens,
     messages: [{ role: "user", content: prompt }],
   };
 }

@@ -72,6 +72,11 @@ export function readBrowserProfileState(): {
   };
 }
 
+export function profileForFreshAnalysis(signedIn: boolean, accountProfile?: CompanyProfile | null): ResolvedProfile {
+  if (signedIn && accountProfile) return { source: "account", profile: accountProfile };
+  return { source: "default", profile: DEFAULT_PROFILE };
+}
+
 export function resolveBrowserProfile(signedIn: boolean, accountProfile?: CompanyProfile | null): ResolvedProfile {
   const state = readBrowserProfileState();
   return resolveActiveProfile({

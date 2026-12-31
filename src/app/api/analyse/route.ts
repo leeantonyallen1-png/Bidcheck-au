@@ -20,7 +20,7 @@ import { MAX_PACK_BYTES, MAX_PACK_FILES } from "@/lib/upload-limits";
 import { recordAnonymousEvent } from "@/lib/anonymous-events";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 180;
 
 const MAX_BYTES = MAX_PACK_BYTES;
 const MAX_FILES = MAX_PACK_FILES;
