@@ -266,10 +266,16 @@ function eventTimezone(item: AnalysisReport["dates"][number] | undefined): strin
 function zoneId(label: string | null | undefined, jurisdiction?: string | null): string | null {
   const stated = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
   if (stated === "AWST") return "Australia/Perth";
-  if (stated === "ACDT") return "Australia/Adelaide";
-  if (stated === "ACST") return jurisdiction === "NT" ? JURISDICTION_TZ.NT : JURISDICTION_TZ.SA;
+  if (stated === "ACDT" || stated === "ACST") {
+    if (jurisdiction === "NT") return JURISDICTION_TZ.NT;
+    if (jurisdiction === "SA") return JURISDICTION_TZ.SA;
+    return stated === "ACDT" ? JURISDICTION_TZ.SA : jurisdiction && JURISDICTION_TZ[jurisdiction] ? JURISDICTION_TZ[jurisdiction] : JURISDICTION_TZ.SA;
+  }
   if (stated === "AEDT" || stated === "AEST") {
-    if (jurisdiction && JURISDICTION_TZ[jurisdiction] && /NSW|VIC|ACT|TAS|QLD/.test(jurisdiction)) return JURISDICTION_TZ[jurisdiction];
+    if (jurisdiction === "QLD") return JURISDICTION_TZ.QLD;
+    if (jurisdiction === "NSW" || jurisdiction === "ACT") return JURISDICTION_TZ.NSW;
+    if (jurisdiction === "VIC") return JURISDICTION_TZ.VIC;
+    if (jurisdiction === "TAS") return JURISDICTION_TZ.TAS;
     return TZID[stated] ?? null;
   }
   if (jurisdiction && JURISDICTION_TZ[jurisdiction]) return JURISDICTION_TZ[jurisdiction];

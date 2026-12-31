@@ -6,6 +6,7 @@ import {
   coverageLabel,
   coverageState,
   insuranceTypesOf,
+  otherPartyForType,
   otherPartyHolds,
 } from "./insurance";
 import { classifyReturnable } from "./llm-merge";
@@ -761,7 +762,6 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
   const next = [...items];
   for (const obligation of obligations ?? []) {
     const match = next.find((item) => item.requirement.toLowerCase() === obligation.requirement.toLowerCase()
-      || (obligation.detail.toLowerCase().includes(item.requirement.toLowerCase()) && item.citation?.excerpt === obligation.citation.excerpt)
       || tokenOverlap(item.requirement, obligation.requirement) >= 0.72);
     if (match) {
       match.findingClass = obligation.kind === "registration_required" && obligation.findingClass === "hard_blocker" ? "pre_award" : obligation.findingClass;
@@ -770,7 +770,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
       continue;
     }
     const insuranceType = insuranceTypesOf(obligation.requirement)[0];
-    if (insuranceType && otherPartyHolds(`${obligation.requirement}. ${obligation.detail}`) && insuranceTypesOf(`${obligation.requirement}. ${obligation.detail}`).includes(insuranceType)) {
+    if (insuranceType && otherPartyForType(`${obligation.requirement}. ${obligation.detail}`, insuranceType)) {
       continue;
     }
     const evaluated = profile ? evaluateObligation(obligation, profile) : { status: "check" as const, detail: obligation.detail, selfReported: false };
@@ -948,7 +948,7 @@ function scoreTender(
     .filter((row) => !hardBlockers.some((blocker) => blocker.includes(row.requirement)))
     .slice(0, 3);
   if (unresolvedMandatory.length) {
-    reasons.unshift(`Unresolved mandatory requirements: ${unresolvedMandatory.map((row) => shortRequirementTitle(row.requirement)).join(", ")}.`);
+    reasons.unshift(`Unresolved mandatory requirements: ${unresolvedMandatory.map((row) => requirementReasonName(row.requirement)).join(", ")}.`);
   }
 
   if (missingDocuments) {
@@ -1120,8 +1120,10 @@ function applyAlternativePath(item: ComplianceItem, profile: CompanyProfile): Co
   };
 }
 
-function shortRequirementTitle(value: string): string {
-  return value.replace(/\s+/g, " ").trim().split(" ").slice(0, 6).join(" ");
+function requirementReasonName(value: string): string {
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  const sentence = cleaned.split(/(?<=[.!?])\s+/)[0] ?? cleaned;
+  return sentence;
 }
 
 function legacyTypesOf(value: string): string[] {

@@ -5,7 +5,7 @@ import { AnalysisUnavailableError } from "./provider-error";
 import { applyReconciledEvaluation, attachDateParts, dedupeReportDates, rewriteBriefingFromEvaluation } from "./reconcile";
 import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
-import { parseTender, profileLiabilityMillions } from "./parser";
+import { jurisdictionFromProfile, parseTender, profileLiabilityMillions } from "./parser";
 import { extractPdfPages, PdfExtractError, usableTextLength } from "./pdf-extract";
 import { ocrUnreadPages, pageHasUsableText } from "./ocr";
 import { buildSamplePdf } from "./sample-pdf";
@@ -68,6 +68,8 @@ export async function analysePdfPack(options: {
   }
   const parsed = parseTender(pages);
   parsed.dates = attachDateParts(dedupeReportDates(parsed.dates));
+  const profilePreview = { ...DEFAULT_PROFILE, ...sanitizeProfile(options.profile) };
+  if (!parsed.jurisdiction) parsed.jurisdiction = jurisdictionFromProfile(profilePreview);
   parsed.evaluationCriteria = applyReconciledEvaluation(parsed.evaluationCriteria ?? [], pages);
   if (parsed.jurisdiction === "QLD") {
     parsed.timezoneLabel = `${parsed.timezoneLabel} Queensland`;

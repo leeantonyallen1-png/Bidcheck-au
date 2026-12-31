@@ -171,10 +171,8 @@ function clauseOnSameLine(pageText: string, excerpt: string): string | null {
 
 export function shortTitle(value: string): string {
   const cleaned = value.replace(/\s+/g, " ").replace(/^(?:page\s+\d+\s+of\s+\d+|request for tender)\s*/i, "").trim();
-  if (cleaned.length <= 72) return cleaned;
-  const slice = cleaned.slice(0, 72);
-  const space = slice.lastIndexOf(" ");
-  return (space > 24 ? slice.slice(0, space) : slice).trim();
+  const sentence = cleaned.split(/(?<=[.!?])\s+/)[0] ?? cleaned;
+  return sentence;
 }
 
 function shortLabel(sentence: string): string {
