@@ -74,13 +74,21 @@ export async function analysePdfPack(options: {
     .filter((page) => page.text.replace(/[^A-Za-z]/g, "").length < 12)
     .map((page) => `Page ${page.page} of ${page.fileName ?? "document"}: not read, check manually`);
   let reducedAccuracy = false;
+  let sectionFailures: string[] = [];
   let structuredMissing = missingDocuments;
   if (options.includeLlm === true) {
     try {
       const extraction = await extractStructured(pages);
       if (!extraction) throw new Error("structured extraction unavailable");
       mergeStructuredExtraction(parsed, extraction, pages);
-      structuredMissing = missingFromExtraction(extraction, pages) ?? missingDocuments;
+      if (!extraction.failedSections.includes("conditions")) {
+        structuredMissing = missingFromExtraction(extraction, pages) ?? missingDocuments;
+      }
+      if (extraction.failedSections.length) {
+        reducedAccuracy = false;
+        parsed.dates = parsed.dates;
+      }
+      sectionFailures = extraction.failedSections;
     } catch (error) {
       reducedAccuracy = true;
       console.error("Structured extraction failed", error instanceof Error ? error.message : "unknown error");
@@ -114,6 +122,10 @@ export async function analysePdfPack(options: {
   if (reducedAccuracy) {
     report.summary = `Reduced accuracy mode. ${report.summary}`;
     report.reasons = ["Reduced accuracy mode: the structured model call failed, so the rule-based parser was used.", ...report.reasons];
+  } else if (sectionFailures.length) {
+    const label = `Reduced accuracy mode for: ${sectionFailures.join(", ")}. Rule-based results were kept for those sections.`;
+    report.summary = `${label} ${report.summary}`;
+    report.reasons = [label, ...report.reasons];
   }
   const structuredUsage = takeStructuredUsage();
   const notesUsage = takeLastLlmUsage();

@@ -5,7 +5,7 @@ import type { Citation, DateItem, PageText, RedFlag, ScheduleItem } from "./type
 
 export function mergeStructuredExtraction(
   parsed: ParsedTender,
-  extraction: StructuredExtraction,
+  extraction: StructuredExtraction & { failedSections?: string[] },
   pages: PageText[],
 ): { parsed: ParsedTender; unverified: string[] } {
   const unverified: string[] = [];
@@ -15,15 +15,26 @@ export function mergeStructuredExtraction(
     return citation;
   };
 
-  if (extraction.principal && !/not clearly named/i.test(extraction.principal)) {
+  if (!extraction.failedSections?.includes("dates") && extraction.principal && !/not clearly named/i.test(extraction.principal)) {
     parsed.principal = extraction.principal;
   }
 
+  const failed = new Set(extraction.failedSections ?? []);
   const ruleObligations = [...(parsed.obligations ?? [])];
+  const ruleDates = [...parsed.dates];
+  const ruleSchedules = [...parsed.schedules];
+  const ruleFlags = [...parsed.redFlags];
+  const ruleEvaluation = [...(parsed.evaluationCriteria ?? [])];
   parsed.obligations = [
-    ...verifiedItems(extraction.mandatorySubmission, "hard_blocker", cite),
-    ...verifiedItems(extraction.preAward, "pre_award", cite),
-    ...verifiedItems(extraction.postAward, "post_award", cite),
+    ...(failed.has("submission")
+      ? ruleObligations.filter((item) => item.findingClass === "hard_blocker")
+      : verifiedItems(extraction.mandatorySubmission, "hard_blocker", cite)),
+    ...(failed.has("conditions")
+      ? ruleObligations.filter((item) => item.findingClass !== "hard_blocker")
+      : [
+          ...verifiedItems(extraction.preAward, "pre_award", cite),
+          ...verifiedItems(extraction.postAward, "post_award", cite),
+        ]),
   ];
   for (const item of ruleObligations) {
     if (item.findingClass !== "hard_blocker") continue;
@@ -44,8 +55,8 @@ export function mergeStructuredExtraction(
     }
   }
 
-  parsed.dates = mergeDates(parsed.dates, extraction, cite);
-  parsed.evaluationCriteria = extraction.evaluation.flatMap((item, index) => {
+  parsed.dates = failed.has("dates") ? ruleDates : mergeDates(parsed.dates, extraction, cite);
+  parsed.evaluationCriteria = failed.has("dates") ? ruleEvaluation : extraction.evaluation.flatMap((item, index) => {
     const citation = cite(item.quote, item.file, item.page, item.criterion);
     if (!citation) return [];
     return [{
@@ -57,7 +68,7 @@ export function mergeStructuredExtraction(
     }];
   });
 
-  parsed.redFlags = extraction.commercialRisks.flatMap((item, index) => {
+  parsed.redFlags = failed.has("commercial") ? ruleFlags : extraction.commercialRisks.flatMap((item, index) => {
     const citation = cite(item.quote, item.file, item.page, item.text);
     if (!citation) return [];
     const flag: RedFlag = {
@@ -71,14 +82,17 @@ export function mergeStructuredExtraction(
     return [flag];
   });
 
-  const checklist = parsed.schedules.filter((item) => isChecklistRow(item.name));
-  const llmReturnables = extraction.returnables.flatMap((item, index) => {
+  const checklist = ruleSchedules.filter((item) => isChecklistRow(item.name));
+  if (failed.has("submission")) {
+    parsed.schedules = ruleSchedules;
+  }
+  const llmReturnables = failed.has("submission") ? [] : extraction.returnables.flatMap((item, index) => {
     const citation = cite(item.quote, item.file, item.page, item.text);
     if (!citation || !isChecklistRow(item.text)) return [];
     const schedule: ScheduleItem = { id: `ret-${index + 1}`, name: item.text, required: true, citation };
     return [schedule];
   });
-  parsed.schedules = dedupeSchedules([...llmReturnables, ...checklist]);
+  if (!failed.has("submission")) parsed.schedules = dedupeSchedules([...llmReturnables, ...checklist]);
 
   const missing = extraction.missingDocuments.flatMap((item) => {
     const citation = cite(item.quote, item.file, item.page, item.text);

@@ -42,7 +42,13 @@ export type ExtractionUsage = {
   estimatedCostUsd: number;
 };
 
-type ModelCaller = (prompt: string) => Promise<{ text: string; usage: ExtractionUsage }>;
+type ModelCaller = (prompt: string) => Promise<{ text: string; usage: ExtractionUsage; stopReason?: string | null }>;
+
+export type ExtractionSection = "submission" | "conditions" | "dates" | "commercial";
+
+export type StructuredExtractionResult = StructuredExtraction & {
+  failedSections: ExtractionSection[];
+};
 
 let caller: ModelCaller | null = null;
 let lastUsage: ExtractionUsage | null = null;
@@ -87,69 +93,84 @@ export function chunkPack(pages: PageText[]): string[] {
   return chunks.length ? chunks : [full];
 }
 
-export async function extractStructured(pages: PageText[]): Promise<StructuredExtraction | null> {
+export async function extractStructured(pages: PageText[]): Promise<StructuredExtractionResult | null> {
   if (!caller && !llmConfigured()) return null;
-  const chunks = chunkPack(pages);
-  const parts: StructuredExtraction[] = [];
-  let inputTokens = 0;
-  let outputTokens = 0;
-  for (const chunk of chunks) {
-    const prompt = extractionPrompt(chunk);
-    const result = caller ? await caller(prompt) : await callConfiguredModel(prompt);
-    inputTokens += result.usage.inputTokens;
-    outputTokens += result.usage.outputTokens;
-    let parsed = parseExtraction(result.text);
-    if (!parsed) {
-      const retryPrompt = `${prompt}\n\nReturn only JSON. Do not include markdown fences or any prose before the JSON object.`;
-      const retry = caller ? await caller(retryPrompt) : await callConfiguredModel(retryPrompt);
-      inputTokens += retry.usage.inputTokens;
-      outputTokens += retry.usage.outputTokens;
-      parsed = parseExtraction(retry.text);
-    }
-    if (!parsed) return null;
-    parts.push(parsed);
+  const dossier = packText(pages);
+  const sections: ExtractionSection[] = ["submission", "conditions", "dates", "commercial"];
+  const outcomes = await Promise.all(sections.map((section) => runSection(section, dossier)));
+  const failedSections = outcomes.filter((item) => !item.parsed).map((item) => item.section);
+  if (failedSections.length === sections.length) return null;
+  const merged = emptyExtraction();
+  for (const outcome of outcomes) {
+    if (outcome.parsed) applySection(merged, outcome.section, outcome.parsed);
   }
+  const inputTokens = outcomes.reduce((sum, item) => sum + item.inputTokens, 0);
+  const outputTokens = outcomes.reduce((sum, item) => sum + item.outputTokens, 0);
   lastUsage = {
     model: anthropicModel(),
     inputTokens,
     outputTokens,
     estimatedCostUsd: estimateAnthropicCost(inputTokens, outputTokens),
   };
-  return mergeExtractions(parts);
+  return { ...merged, failedSections };
 }
 
-function extractionPrompt(dossier: string): string {
+async function runSection(section: ExtractionSection, dossier: string): Promise<{
+  section: ExtractionSection;
+  parsed: Partial<StructuredExtraction> | null;
+  inputTokens: number;
+  outputTokens: number;
+}> {
+  const prompt = sectionPrompt(section, dossier);
+  let inputTokens = 0;
+  let outputTokens = 0;
+  try {
+    const result = caller ? await caller(prompt) : await callConfiguredModel(prompt);
+    inputTokens += result.usage.inputTokens;
+    outputTokens += result.usage.outputTokens;
+    let parsed = parseSection(result.text);
+    let outcome = parsed ? "parsed" : "parse-failed";
+    if (!parsed && result.stopReason !== "max_tokens") {
+      const retry = caller
+        ? await caller(`${prompt}\n\nReturn only JSON. Do not include markdown fences or any prose before the JSON object.`)
+        : await callConfiguredModel(`${prompt}\n\nReturn only JSON. Do not include markdown fences or any prose before the JSON object.`);
+      inputTokens += retry.usage.inputTokens;
+      outputTokens += retry.usage.outputTokens;
+      parsed = parseSection(retry.text);
+      outcome = parsed ? "parsed-after-retry" : "parse-failed";
+      console.info("Structured extraction section", section, retry.stopReason ?? "unknown", retry.usage.outputTokens, outcome);
+    } else {
+      console.info("Structured extraction section", section, result.stopReason ?? "unknown", result.usage.outputTokens, outcome);
+    }
+    return { section, parsed, inputTokens, outputTokens };
+  } catch (error) {
+    console.error("Structured extraction section failed", section, error instanceof Error ? error.message : "unknown error");
+    return { section, parsed: null, inputTokens, outputTokens };
+  }
+}
+
+function sectionPrompt(section: ExtractionSection, dossier: string): string {
+  const schemas: Record<ExtractionSection, string> = {
+    submission: `{"mandatorySubmission":[{"text":"","quote":"","file":"","page":1}],"returnables":[{"text":"","quote":"","file":"","page":1}]}`,
+    conditions: `{"preAward":[{"text":"","quote":"","file":"","page":1}],"postAward":[{"text":"","quote":"","file":"","page":1}],"missingDocuments":[{"text":"","quote":"","file":"","page":1}]}`,
+    dates: `{"principal":"","dates":{"closing":{"effective":"","superseded":[],"changedBy":null,"quote":"","file":"","page":1},"questions":null,"siteVisit":null,"validity":null,"contractTerm":null},"evaluation":[{"criterion":"","effective":"","superseded":null,"changedBy":null,"text":"","quote":"","file":"","page":1}]}`,
+    commercial: `{"commercialRisks":[{"text":"","quote":"","file":"","page":1}]}`,
+  };
   return `You are a careful Australian tender reviewer. Read every page. Return JSON only.
 Addenda override base documents. A questions deadline is not the tender closing date.
-Each item needs a verbatim quote copied from the text, plus the file name and page from the nearest [file p.N] marker.
+Each item needs a verbatim quote of at most 25 words, plus the file name and page from the nearest [file p.N] marker.
+Keep post-award obligations out of mandatory submission items. Do not invent quotes.
 Schema:
-{
-  "principal": "legal name",
-  "mandatorySubmission": [{"text":"", "quote":"", "file":"", "page":1}],
-  "preAward": [{"text":"", "quote":"", "file":"", "page":1}],
-  "postAward": [{"text":"", "quote":"", "file":"", "page":1}],
-  "missingDocuments": [{"text":"document name", "quote":"", "file":"", "page":1}],
-  "dates": {
-    "closing": {"effective":"", "superseded":[], "changedBy":null, "quote":"", "file":"", "page":1},
-    "questions": {"effective":"", "superseded":[], "changedBy":null, "quote":"", "file":"", "page":1},
-    "siteVisit": {"effective":"", "superseded":[], "changedBy":null, "quote":"", "file":"", "page":1},
-    "validity": {"effective":"", "superseded":[], "changedBy":null, "quote":"", "file":"", "page":1},
-    "contractTerm": {"effective":"duration text", "superseded":[], "changedBy":null, "quote":"", "file":"", "page":1}
-  },
-  "evaluation": [{"criterion":"", "effective":"", "superseded":null, "changedBy":null, "text":"", "quote":"", "file":"", "page":1}],
-  "commercialRisks": [{"text":"", "quote":"", "file":"", "page":1}],
-  "returnables": [{"text":"", "quote":"", "file":"", "page":1}]
-}
-Keep post-award obligations out of mandatorySubmission. Do not invent quotes.
+${schemas[section]}
 DOCUMENTS:
 ${dossier}`;
 }
 
 export function buildStructuredAnthropicRequest(prompt: string) {
-  return buildAnthropicRequest(prompt, 8192);
+  return buildAnthropicRequest(prompt, 16000);
 }
 
-async function callConfiguredModel(prompt: string): Promise<{ text: string; usage: ExtractionUsage }> {
+async function callConfiguredModel(prompt: string): Promise<{ text: string; usage: ExtractionUsage; stopReason: string | null }> {
   const provider = llmConfigured();
   if (provider !== "anthropic") throw new Error("structured extraction requires the Anthropic model");
   const key = process.env.ANTHROPIC_API_KEY?.trim();
@@ -172,12 +193,14 @@ async function callConfiguredModel(prompt: string): Promise<{ text: string; usag
   const data = (await response.json()) as {
     content?: Array<{ type?: string; text?: string; thinking?: string }>;
     usage?: { input_tokens?: number; output_tokens?: number };
+    stop_reason?: string | null;
   };
   const text = extractAnthropicText(data.content);
   const inputTokens = data.usage?.input_tokens ?? 0;
   const outputTokens = data.usage?.output_tokens ?? 0;
   return {
     text,
+    stopReason: data.stop_reason ?? null,
     usage: {
       model: anthropicModel(),
       inputTokens,
@@ -228,9 +251,107 @@ export function parseExtraction(raw: string): StructuredExtraction | null {
 export function jsonObjectFrom(raw: string): string {
   const stripped = stripJsonFences(raw);
   const start = stripped.indexOf("{");
+  if (start < 0) return stripped;
   const end = stripped.lastIndexOf("}");
-  if (start < 0 || end <= start) return stripped;
-  return stripped.slice(start, end + 1);
+  const candidate = end > start ? stripped.slice(start, end + 1) : stripped.slice(start);
+  try {
+    JSON.parse(candidate);
+    return candidate;
+  } catch {
+    return repairTruncatedJson(stripped.slice(start));
+  }
+}
+
+export function repairTruncatedJson(raw: string): string {
+  let text = raw.trim();
+  const start = text.indexOf("{");
+  if (start > 0) text = text.slice(start);
+  let inString = false;
+  let escape = false;
+  const stack: string[] = [];
+  for (const char of text) {
+    if (inString) {
+      if (escape) escape = false;
+      else if (char === "\\") escape = true;
+      else if (char === "\"") inString = false;
+      continue;
+    }
+    if (char === "\"") inString = true;
+    else if (char === "{") stack.push("}");
+    else if (char === "[") stack.push("]");
+    else if (char === "}" || char === "]") stack.pop();
+  }
+  if (inString) text += "\"";
+  text = text.replace(/,\s*$/, "");
+  const lastComplete = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
+  if (lastComplete > 0 && lastComplete < text.length - 1) {
+    const tail = text.slice(lastComplete + 1);
+    if (/[",:\[]/.test(tail) || /[A-Za-z0-9]/.test(tail)) text = text.slice(0, lastComplete + 1);
+  }
+  const reopen: string[] = [];
+  inString = false;
+  escape = false;
+  for (const char of text) {
+    if (inString) {
+      if (escape) escape = false;
+      else if (char === "\\") escape = true;
+      else if (char === "\"") inString = false;
+      continue;
+    }
+    if (char === "\"") inString = true;
+    else if (char === "{") reopen.push("}");
+    else if (char === "[") reopen.push("]");
+    else if (char === "}" || char === "]") reopen.pop();
+  }
+  return text + reopen.reverse().join("");
+}
+
+function parseSection(raw: string): Partial<StructuredExtraction> | null {
+  const parsed = parseExtraction(raw);
+  if (parsed) return parsed;
+  try {
+    const value = JSON.parse(jsonObjectFrom(raw)) as Partial<StructuredExtraction>;
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function emptyExtraction(): StructuredExtraction {
+  return {
+    principal: "",
+    mandatorySubmission: [],
+    preAward: [],
+    postAward: [],
+    missingDocuments: [],
+    dates: { closing: null, questions: null, siteVisit: null, validity: null, contractTerm: null },
+    evaluation: [],
+    commercialRisks: [],
+    returnables: [],
+  };
+}
+
+function applySection(target: StructuredExtraction, section: ExtractionSection, part: Partial<StructuredExtraction>): void {
+  if (section === "submission") {
+    target.mandatorySubmission = items(part.mandatorySubmission);
+    target.returnables = items(part.returnables);
+  } else if (section === "conditions") {
+    target.preAward = items(part.preAward);
+    target.postAward = items(part.postAward);
+    target.missingDocuments = items(part.missingDocuments);
+  } else if (section === "dates") {
+    target.principal = typeof part.principal === "string" ? part.principal : "";
+    target.dates = {
+      closing: dateItem(part.dates?.closing),
+      questions: dateItem(part.dates?.questions),
+      siteVisit: dateItem(part.dates?.siteVisit),
+      validity: dateItem(part.dates?.validity),
+      contractTerm: dateItem(part.dates?.contractTerm),
+    };
+    target.evaluation = Array.isArray(part.evaluation) ? parseExtraction(JSON.stringify({ evaluation: part.evaluation }))?.evaluation ?? [] : [];
+  } else {
+    target.commercialRisks = items(part.commercialRisks);
+  }
 }
 
 function items(value: unknown): CitedItem[] {
@@ -265,23 +386,3 @@ function dateItem(value: unknown): CitedDate | null {
   };
 }
 
-function mergeExtractions(parts: StructuredExtraction[]): StructuredExtraction {
-  const [first, ...rest] = parts;
-  if (!first) throw new Error("no extraction");
-  const merged = structuredClone(first);
-  for (const part of rest) {
-    merged.mandatorySubmission.push(...part.mandatorySubmission);
-    merged.preAward.push(...part.preAward);
-    merged.postAward.push(...part.postAward);
-    merged.missingDocuments.push(...part.missingDocuments);
-    merged.evaluation.push(...part.evaluation);
-    merged.commercialRisks.push(...part.commercialRisks);
-    merged.returnables.push(...part.returnables);
-    if (part.principal && !merged.principal) merged.principal = part.principal;
-    for (const key of ["closing", "questions", "siteVisit", "validity", "contractTerm"] as const) {
-      if (!merged.dates[key] && part.dates[key]) merged.dates[key] = part.dates[key];
-      else if (merged.dates[key] && part.dates[key]?.changedBy) merged.dates[key] = part.dates[key];
-    }
-  }
-  return merged;
-}

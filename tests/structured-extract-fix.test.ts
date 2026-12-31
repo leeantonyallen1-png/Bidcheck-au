@@ -12,7 +12,7 @@ describe("Structured extraction request and profile fixes", () => {
     const encoded = JSON.stringify(payload);
     assert.equal("temperature" in payload, false);
     assert.equal(encoded.includes("temperature"), false);
-    assert.ok(payload.max_tokens >= 6144);
+    assert.ok(payload.max_tokens >= 16000);
   });
 
   it("reads JSON after leading prose and markdown fences", () => {
