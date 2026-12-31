@@ -36,6 +36,11 @@ export type ParsedTender = {
   obligations: ExtractedObligation[];
   evaluationCriteria: EvaluationCriterion[];
   jurisdiction: string | null;
+  secondaryChecks?: Array<{ id: string; requirement: string; detail: string; citation: Citation | null }>;
+  contractForm?: string | null;
+  issuingOrganisation?: string | null;
+  headContractPrincipal?: string | null;
+  aiCanonical?: boolean;
 };
 
 export type ExtractedRequirements = {
@@ -669,7 +674,13 @@ type ResolvedDate = {
 };
 
 function resolveEventDate(excerpt: string, pageText: string, index: number): ResolvedDate | null {
-  const window = eventSlice(pageText.slice(index, index + 360).replace(/\s+/g, " ") || excerpt);
+  const sentence = sentenceAt(pageText, index);
+  const line = lineAt(pageText, index);
+  if (/\b(?:withdrawn|no longer applies|cancelled|canceled)\b/i.test(`${sentence} ${line}`)) return null;
+  const fromHit = pageText.slice(index, index + 360);
+  const sentenceFromHit = sentence.slice(Math.max(0, sentence.toLowerCase().indexOf(fromHit.slice(0, 24).toLowerCase())));
+  const local = parseAuDate(sentenceFromHit) ? sentenceFromHit : parseAuDate(line) && /briefing|site |questions|close/i.test(line) ? line : fromHit;
+  const window = eventSlice(local.replace(/\s+/g, " ") || excerpt);
   const unchanged = /\b(?:unchanged|remains(?: the same)?|no change|not changed|stays the same)\b/i.test(window);
   const amendment = window.match(/\bfrom\s+(.{6,70}?)\s+to\s+(.{6,80})/i);
   const currentSource = amendment?.[2] && parseAuDate(amendment[2]) ? amendment[2] : window;
@@ -710,7 +721,8 @@ function formatEventDate(value: string): string | null {
 function citationFromHit(hit: Citation & { index: number; pageText: string }): Citation {
   const window = dateWindow(hit.pageText, hit.index);
   const sentence = sentenceAt(hit.pageText, hit.index);
-  const excerpt = parseAuDate(sentence) ? sentence : window || sentence || hit.excerpt;
+  const line = lineAt(hit.pageText, hit.index);
+  const excerpt = parseAuDate(window) ? window : parseAuDate(sentence) ? sentence : parseAuDate(line) ? line : window || sentence || hit.excerpt;
   const clauseInExcerpt = excerpt.match(/(?:Clause|AD)\s*\d+(?:\.\d+)?/i)?.[0] ?? null;
   const clause = hit.clause && excerpt.toLowerCase().includes(hit.clause.toLowerCase()) ? hit.clause : clauseInExcerpt;
   return {
@@ -724,6 +736,12 @@ function citationFromHit(hit: Citation & { index: number; pageText: string }): C
 function dateWindow(text: string, index: number): string {
   const slice = text.slice(index, Math.min(text.length, index + 280)).replace(/\s+/g, " ").trim();
   return slice;
+}
+
+function lineAt(text: string, index: number): string {
+  const start = text.lastIndexOf("\n", index) + 1;
+  const end = text.indexOf("\n", index);
+  return text.slice(start, end >= 0 ? end : text.length).replace(/\s+/g, " ").trim();
 }
 
 function sentenceAt(text: string, index: number): string {

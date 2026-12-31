@@ -1,23 +1,30 @@
+import { extractEvaluationCriteria } from "./evaluation";
 import { parseAuDate, type ParsedTender } from "./parser";
-import { verifyQuote } from "./quote-verify";
-import type { StructuredExtraction } from "./structured-extract";
+import { verifyQuoteDetailed } from "./quote-verify";
+import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
 import type { Citation, DateItem, PageText, RedFlag, ScheduleItem } from "./types";
+
+type MergeStats = { returned: number; verified: number; relocated: number; discarded: number };
 
 export function mergeStructuredExtraction(
   parsed: ParsedTender,
   extraction: StructuredExtraction & { failedSections?: string[] },
   pages: PageText[],
-): { parsed: ParsedTender; unverified: string[] } {
+): { parsed: ParsedTender; unverified: string[]; stats: Record<string, MergeStats> } {
   const unverified: string[] = [];
-  const cite = (quote: string, file: string, page: number, label: string): Citation | null => {
-    const citation = verifyQuote(pages, { quote, file, page });
-    if (!citation) unverified.push(label);
-    return citation;
+  const stats: Record<string, MergeStats> = {};
+  const cite = (section: string, quote: string, file: string, page: number, label: string, clause?: string | null): Citation | null => {
+    bump(stats, section, "returned");
+    const verified = verifyQuoteDetailed(pages, { quote, file, page, clause });
+    if (!verified) {
+      bump(stats, section, "discarded");
+      unverified.push(label);
+      return null;
+    }
+    bump(stats, section, "verified");
+    if (verified.relocated) bump(stats, section, "relocated");
+    return verified.citation;
   };
-
-  if (!extraction.failedSections?.includes("dates") && extraction.principal && !/not clearly named/i.test(extraction.principal)) {
-    parsed.principal = extraction.principal;
-  }
 
   const failed = new Set(extraction.failedSections ?? []);
   const ruleObligations = [...(parsed.obligations ?? [])];
@@ -25,39 +32,252 @@ export function mergeStructuredExtraction(
   const ruleSchedules = [...parsed.schedules];
   const ruleFlags = [...parsed.redFlags];
   const ruleEvaluation = [...(parsed.evaluationCriteria ?? [])];
-  parsed.obligations = [
-    ...(failed.has("submission")
-      ? ruleObligations.filter((item) => item.findingClass === "hard_blocker")
-      : verifiedItems(extraction.mandatorySubmission, "hard_blocker", cite)),
-    ...(failed.has("conditions")
-      ? ruleObligations.filter((item) => item.findingClass !== "hard_blocker")
-      : [
-          ...verifiedItems(extraction.preAward, "pre_award", cite),
-          ...verifiedItems(extraction.postAward, "post_award", cite),
-        ]),
-  ];
-  for (const item of ruleObligations) {
-    if (item.findingClass !== "hard_blocker") continue;
-    if (parsed.obligations.some((obligation) => similar(obligation.requirement, item.requirement))) continue;
-    parsed.obligations.push({ ...item, detail: `rule-detected, check. ${item.detail}` });
-  }
-  const ruleMandatory = (parsed.schedules ?? []).filter((item) => item.required);
-  for (const item of ruleMandatory) {
-    const already = parsed.obligations.some((obligation) => similar(obligation.requirement, item.name));
-    if (!already) {
-      parsed.obligations.push({
-        id: `rule-${item.id}`,
+  parsed.secondaryChecks = [];
+
+  if (!failed.has("dates")) applyMetadata(parsed, extraction, pages, cite);
+
+  const submission = failed.has("submission")
+    ? ruleObligations.filter((item) => item.findingClass === "hard_blocker")
+    : verifiedItems(extraction.mandatorySubmission, "hard_blocker", "submission", cite);
+  const conditions = failed.has("conditions")
+    ? ruleObligations.filter((item) => item.findingClass !== "hard_blocker")
+    : [
+        ...verifiedItems(extraction.preAward, "pre_award", "conditions", cite),
+        ...verifiedItems(extraction.postAward, "post_award", "conditions", cite),
+      ];
+
+  parsed.obligations = reconcileStages([...submission, ...conditions]);
+
+  if (!failed.has("submission") || !failed.has("conditions")) {
+    parsed.aiCanonical = true;
+    for (const item of ruleObligations) {
+      if (parsed.obligations.some((obligation) => sameFinding(obligation, item))) continue;
+      if (isBoilerplate(item.requirement) || isPricingLine(item.requirement) || isOptionalOrSuperseded(item.requirement, item.detail)) continue;
+      parsed.secondaryChecks.push({
+        id: `secondary-${item.id}`,
+        requirement: item.requirement,
+        detail: item.detail,
+        citation: item.citation,
+      });
+    }
+    for (const item of parsed.schedules.filter((schedule) => schedule.required)) {
+      if (parsed.obligations.some((obligation) => sameText(obligation.requirement, item.name))) continue;
+      if (isBoilerplate(item.name) || isPricingLine(item.name)) continue;
+      parsed.secondaryChecks.push({
+        id: `secondary-${item.id}`,
         requirement: item.name,
-        detail: `rule-detected, check. ${item.citation?.excerpt ?? item.name}`,
-        findingClass: "hard_blocker",
-        citation: item.citation ?? { page: null, clause: null, excerpt: item.name },
+        detail: item.citation?.excerpt ?? item.name,
+        citation: item.citation ?? null,
       });
     }
   }
 
-  parsed.dates = failed.has("dates") ? ruleDates : mergeDates(parsed.dates, extraction, cite);
-  parsed.evaluationCriteria = failed.has("dates") ? ruleEvaluation : extraction.evaluation.flatMap((item, index) => {
-    const citation = cite(item.quote, item.file, item.page, item.criterion);
+  parsed.dates = failed.has("dates") ? ruleDates : mergeDates(ruleDates, extraction, cite);
+  parsed.evaluationCriteria = failed.has("dates")
+    ? ruleEvaluation
+    : mergeEvaluation(extraction, ruleEvaluation, pages, cite);
+
+  parsed.redFlags = failed.has("commercial")
+    ? ruleFlags
+    : extraction.commercialRisks.flatMap((item, index) => verifiedRisk(item, index, cite)).sort(bySeverity);
+
+  if (failed.has("submission")) {
+    parsed.schedules = ruleSchedules;
+  } else {
+    parsed.schedules = mergeReturnables(extraction.returnables, parsed.obligations, cite);
+  }
+
+  const missing = extraction.missingDocuments.flatMap((item) => {
+    const citation = cite("conditions", item.quote, item.file, item.page, item.text, item.clause);
+    return citation ? [item.text] : [];
+  });
+  if (missing.length) parsed.missingAddendum = missing.some((item) => /addendum/i.test(item));
+
+  for (const [section, value] of Object.entries(stats)) {
+    console.info("Quote verification", section, value.returned, value.verified, value.relocated, value.discarded);
+  }
+
+  return { parsed, unverified, stats };
+}
+
+export function missingFromExtraction(extraction: StructuredExtraction, pages: PageText[]) {
+  const cited = extraction.missingDocuments.flatMap((item) => {
+    const citation = verifyQuoteDetailed(pages, item)?.citation ?? null;
+    return citation ? [{ text: item.text, citation }] : [];
+  });
+  if (!cited.length) return null;
+  return {
+    title: "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS",
+    detail: "The tender refers to documents that were not supplied. This is not a pass.",
+    references: cited.map((item) => item.text),
+    citation: cited[0]?.citation ?? null,
+    items: cited,
+  };
+}
+
+function applyMetadata(
+  parsed: ParsedTender,
+  extraction: StructuredExtraction,
+  pages: PageText[],
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+) {
+  const verified = (field: StructuredExtraction["metadata"]["tenderTitle"], fallback: string) => {
+    if (!field) return fallback;
+    const citation = cite("dates", field.quote, field.file, field.page, field.value, field.clause);
+    if (!citation) return fallback;
+    const haystack = pages.map((page) => page.text).join("\n").toLowerCase();
+    if (field.value && !haystack.includes(field.value.toLowerCase().slice(0, Math.min(24, field.value.length)))) return fallback;
+    return field.value;
+  };
+  const title = verified(extraction.metadata.tenderTitle, extraction.tenderTitle || parsed.tenderTitle);
+  if (title) parsed.tenderTitle = title;
+  const reference = verified(extraction.metadata.reference, extraction.reference || parsed.reference || "");
+  if (reference) parsed.reference = reference;
+  const issuer = verified(extraction.metadata.issuingOrganisation, extraction.issuingOrganisation || extraction.principal);
+  if (issuer && !/not clearly named/i.test(issuer)) {
+    parsed.principal = issuer;
+    parsed.issuingOrganisation = issuer;
+  } else if (extraction.principal && !/not clearly named/i.test(extraction.principal)) {
+    parsed.principal = extraction.principal;
+  }
+  const head = verified(extraction.metadata.headContractPrincipal, extraction.headContractPrincipal);
+  if (head) parsed.headContractPrincipal = head;
+  const form = verified(extraction.metadata.contractForm, extraction.contractForm);
+  if (form) parsed.contractForm = form;
+}
+
+function verifiedItems(
+  items: CitedItem[],
+  findingClass: "hard_blocker" | "pre_award" | "post_award",
+  section: string,
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+) {
+  return items.flatMap((item, index) => {
+    if (item.required === false) return [];
+    const citation = cite(section, item.quote, item.file, item.page, item.text, item.clause);
+    if (!citation) return [];
+    return [{
+      id: `${findingClass}-${index + 1}`,
+      requirement: item.text,
+      detail: item.quote,
+      findingClass: stageToFinding(reconcileStage(item, findingClass)),
+      citation,
+    }];
+  });
+}
+
+function verifiedRisk(
+  item: CitedRisk,
+  index: number,
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+): RedFlag[] {
+  const citation = cite("commercial", item.quote, item.file, item.page, item.text, item.clause);
+  if (!citation) return [];
+  return [{
+    id: `llm-risk-${index + 1}`,
+    title: item.title || item.text,
+    severity: item.severity,
+    findingClass: "commercial",
+    detail: item.action ? `${item.text} ${item.action}` : item.text,
+    citation,
+  }];
+}
+
+function mergeReturnables(
+  items: CitedReturnable[],
+  obligations: ParsedTender["obligations"],
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+): ScheduleItem[] {
+  const kept: ScheduleItem[] = [];
+  for (const [index, item] of items.entries()) {
+    if (isPricingLine(item.name) || isPricingLine(item.text)) {
+      const parent = kept.find((schedule) => /pric|schedule of rates|bill of quantities/i.test(schedule.name));
+      if (parent) {
+        parent.lineItems = [...(parent.lineItems ?? []), item.name];
+        continue;
+      }
+    }
+    const citation = cite("submission", item.quote, item.file, item.page, item.name, item.clause);
+    if (!citation) continue;
+    if (kept.some((existing) => sameText(existing.name, item.name))) continue;
+    if (obligations.some((obligation) => sameText(obligation.requirement, item.name) && item.requiredStatus === "optional")) continue;
+    kept.push({
+      id: `ret-${index + 1}`,
+      name: item.name,
+      description: item.description,
+      required: item.requiredStatus === "required",
+      requiredStatus: item.requiredStatus,
+      stage: item.stage ?? "submission",
+      citation,
+    });
+  }
+  return kept;
+}
+
+function mergeDates(
+  ruleDates: DateItem[],
+  extraction: StructuredExtraction,
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+): DateItem[] {
+  const mapping: Array<[string, StructuredExtraction["dates"]["closing"], string]> = [
+    ["closing", extraction.dates.closing, "Tender closing"],
+    ["questions", extraction.dates.questions, "Q&A / clarification deadline"],
+    ["briefing", extraction.dates.siteVisit, "Briefing / site visit"],
+    ["validity", extraction.dates.validity, "Tender validity"],
+    ["term", extraction.dates.contractTerm, "Contract term"],
+  ];
+  const next = [...ruleDates];
+  for (const [id, extracted, label] of mapping) {
+    if (!extracted) continue;
+    const citation = cite("dates", extracted.quote, extracted.file, extracted.page, label, extracted.clause);
+    if (!citation) continue;
+    const rule = ruleDates.find((item) => item.id === id);
+    if (rule && parseAuDate(rule.value) && parseAuDate(extracted.effective) && parseAuDate(rule.value)?.getTime() !== parseAuDate(extracted.effective)?.getTime()) {
+      console.info("Rule date disagreement", id);
+    }
+    const item: DateItem = {
+      id,
+      label,
+      value: extracted.effective,
+      timezone: extracted.timezone ?? rule?.timezone ?? null,
+      mandatory: extracted.mandatory ?? (id === "closing" || (id === "briefing" && /mandatory/i.test(extracted.quote))),
+      citation,
+      calendarNote: null,
+      supersededValue: extracted.superseded.join("; ") || null,
+      supersededValues: extracted.superseded.length ? extracted.superseded : null,
+      supersededBy: extracted.changedBy,
+      verificationWarning: documentDateConflict(extracted) ? "Two verified statements in the documents disagree on this date. Check the cited pages." : null,
+    };
+    const index = next.findIndex((entry) => entry.id === id);
+    if (index >= 0) next[index] = item;
+    else next.push(item);
+  }
+  for (const extra of extraction.otherDates) {
+    const citation = cite("dates", extra.quote, extra.file, extra.page, extra.label, extra.clause);
+    if (!citation) continue;
+    const id = extra.type === "validity" ? "validity" : extra.type || extra.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    if (next.some((item) => item.id === id && item.value === extra.effective)) continue;
+    next.push({
+      id,
+      label: extra.label,
+      value: extra.effective,
+      timezone: extra.timezone ?? null,
+      mandatory: extra.mandatory ?? false,
+      citation,
+      calendarNote: null,
+    });
+  }
+  return next;
+}
+
+function mergeEvaluation(
+  extraction: StructuredExtraction,
+  ruleEvaluation: ParsedTender["evaluationCriteria"],
+  pages: PageText[],
+  cite: (section: string, quote: string, file: string, page: number, label: string, clause?: string | null) => Citation | null,
+) {
+  const verified = extraction.evaluation.flatMap((item, index) => {
+    const citation = cite("dates", item.quote || `${item.criterion} ${item.effective}`, item.file, item.page, item.criterion, item.clause);
     if (!citation) return [];
     return [{
       id: `eval-${index + 1}`,
@@ -67,141 +287,108 @@ export function mergeStructuredExtraction(
       supersededBy: item.changedBy,
     }];
   });
-
-  parsed.redFlags = failed.has("commercial") ? ruleFlags : extraction.commercialRisks.flatMap((item, index) => {
-    const citation = cite(item.quote, item.file, item.page, item.text);
-    if (!citation) return [];
-    const flag: RedFlag = {
-      id: `llm-risk-${index + 1}`,
-      title: item.text.slice(0, 80),
-      severity: "medium",
-      findingClass: "commercial",
-      detail: item.quote,
-      citation,
-    };
-    return [flag];
-  });
-
-  const checklist = ruleSchedules.filter((item) => isChecklistRow(item.name));
-  if (failed.has("submission")) {
-    parsed.schedules = ruleSchedules;
+  const weights = verified.map((item) => Number.parseFloat(item.weighting)).filter((value) => Number.isFinite(value));
+  const sum = weights.reduce((total, value) => total + value, 0);
+  if (weights.length && Math.abs(sum - 100) > 0.5) {
+    for (const rule of ruleEvaluation.length ? ruleEvaluation : extractEvaluationCriteria(pages)) {
+      if (verified.some((item) => sameText(item.criterion, rule.criterion))) continue;
+      verified.push({ ...rule, supersededBy: rule.supersededBy ?? null });
+    }
   }
-  const llmReturnables = failed.has("submission") ? [] : extraction.returnables.flatMap((item, index) => {
-    const citation = cite(item.quote, item.file, item.page, item.text);
-    if (!citation || !isChecklistRow(item.text)) return [];
-    const schedule: ScheduleItem = { id: `ret-${index + 1}`, name: item.text, required: true, citation };
-    return [schedule];
-  });
-  if (!failed.has("submission")) parsed.schedules = dedupeSchedules([...llmReturnables, ...checklist]);
-
-  const missing = extraction.missingDocuments.flatMap((item) => {
-    const citation = cite(item.quote, item.file, item.page, item.text);
-    return citation ? [item.text] : [];
-  });
-  if (missing.length) {
-    parsed.missingAddendum = missing.some((item) => /addendum/i.test(item));
-  }
-
-  return { parsed, unverified };
+  return verified;
 }
 
-export function missingFromExtraction(extraction: StructuredExtraction, pages: PageText[]) {
-  const references = extraction.missingDocuments
-    .filter((item) => verifyQuote(pages, item))
-    .map((item) => item.text);
-  if (!references.length) return null;
-  const first = extraction.missingDocuments.find((item) => verifyQuote(pages, item));
-  return {
-    title: "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS",
-    detail: "The tender refers to documents that were not supplied. This is not a pass.",
-    references,
-    citation: first ? verifyQuote(pages, first) : null,
-  };
-}
-
-function verifiedItems(
-  items: StructuredExtraction["mandatorySubmission"],
-  findingClass: "hard_blocker" | "pre_award" | "post_award",
-  cite: (quote: string, file: string, page: number, label: string) => Citation | null,
-) {
-  return items.flatMap((item, index) => {
-    const citation = cite(item.quote, item.file, item.page, item.text);
-    if (!citation) return [];
-    return [{
-      id: `${findingClass}-${index + 1}`,
-      requirement: item.text,
-      detail: item.quote,
-      findingClass,
-      citation,
-    }];
-  });
-}
-
-function mergeDates(
-  ruleDates: DateItem[],
-  extraction: StructuredExtraction,
-  cite: (quote: string, file: string, page: number, label: string) => Citation | null,
-): DateItem[] {
-  const mapping: Array<[DateItem["id"] | string, StructuredExtraction["dates"]["closing"], string]> = [
-    ["closing", extraction.dates.closing, "Tender closing"],
-    ["questions", extraction.dates.questions, "Q&A / clarification deadline"],
-    ["briefing", extraction.dates.siteVisit, "Briefing / site visit"],
-    ["term", extraction.dates.contractTerm, "Contract term"],
-  ];
-  const next = [...ruleDates];
-  for (const [id, extracted, label] of mapping) {
-    if (!extracted) continue;
-    const citation = cite(extracted.quote, extracted.file, extracted.page, label);
-    if (!citation) continue;
-    const rule = ruleDates.find((item) => item.id === id);
-    const conflict =
-      id !== "term" &&
-      rule &&
-      parseAuDate(rule.value) &&
-      parseAuDate(extracted.effective) &&
-      parseAuDate(rule.value)?.getTime() !== parseAuDate(extracted.effective)?.getTime();
-    const value = conflict
-      ? `${extracted.effective} (model). Rule parser read ${rule?.value}. Manual check required.`
-      : extracted.effective;
-    const item: DateItem = {
-      id,
-      label,
-      value,
-      timezone: rule?.timezone ?? null,
-      mandatory: rule?.mandatory ?? id === "closing",
-      citation,
-      calendarNote: null,
-      supersededValue: extracted.superseded.join("; ") || null,
-      supersededValues: extracted.superseded.length ? extracted.superseded : null,
-      supersededBy: extracted.changedBy,
-      verificationWarning: conflict ? "The model and the rule parser disagree on this date. Check the cited page before relying on either value." : null,
-    };
-    const index = next.findIndex((entry) => entry.id === id);
-    if (index >= 0) next[index] = item;
-    else next.push(item);
-  }
-  return next;
-}
-
-function isChecklistRow(name: string): boolean {
-    if (name.length < 4 || name.length > 80) return false;
-    if (/^rule-detected/i.test(name)) return false;
-  if (/\b(?:scope of works|pricing line|rate only|provisional sum item)\b/i.test(name)) return false;
-  if (/\b(?:must|shall|will)\b/i.test(name) && name.split(" ").length > 8) return false;
-  return true;
-}
-
-function dedupeSchedules(items: ScheduleItem[]): ScheduleItem[] {
-  const kept: ScheduleItem[] = [];
+function reconcileStages<T extends { requirement: string; detail: string; findingClass: "hard_blocker" | "pre_award" | "post_award" }>(items: T[]): T[] {
+  const kept: T[] = [];
   for (const item of items) {
-    if (kept.some((existing) => similar(existing.name, item.name))) continue;
-    kept.push(item);
+    const stage = inferStage(`${item.requirement} ${item.detail}`, item.findingClass);
+    const next = { ...item, findingClass: stage };
+    const duplicate = kept.findIndex((existing) => sameText(existing.requirement, next.requirement) || tokenOverlap(existing.detail, next.detail) >= 0.8);
+    if (duplicate >= 0) {
+      kept[duplicate] = next.findingClass === "hard_blocker" ? next : kept[duplicate];
+      continue;
+    }
+    kept.push(next);
   }
   return kept;
 }
 
-function similar(a: string, b: string): boolean {
-  const left = a.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const right = b.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  return left === right || left.includes(right) || right.includes(left);
+function reconcileStage(item: CitedItem, fallback: "hard_blocker" | "pre_award" | "post_award") {
+  return inferStage(`${item.text} ${item.quote}`, item.stage === "submission" ? "hard_blocker" : item.stage === "pre_award" || item.stage === "post_award" ? item.stage : fallback);
+}
+
+function inferStage(text: string, fallback: "hard_blocker" | "pre_award" | "post_award"): "hard_blocker" | "pre_award" | "post_award" {
+  if (/\b(?:with the tender|at lodgement|with the submission|lodged with|returnable schedule)\b/i.test(text)) return "hard_blocker";
+  if (/\b(?:prior to award|before award|before contract execution|before execution)\b/i.test(text)) return "pre_award";
+  if (/\b(?:before commencing|prior to commencement|after award|during the works|before starting)\b/i.test(text)) return "post_award";
+  return fallback;
+}
+
+function stageToFinding(stage: "hard_blocker" | "pre_award" | "post_award") {
+  return stage;
+}
+
+function documentDateConflict(extracted: NonNullable<StructuredExtraction["dates"]["closing"]>): boolean {
+  return extracted.superseded.length > 1 && !extracted.changedBy;
+}
+
+function sameFinding(
+  left: { requirement: string; detail: string; citation: Citation },
+  right: { requirement: string; detail: string; citation: Citation },
+): boolean {
+  if (sameText(left.requirement, right.requirement)) return true;
+  if (left.citation.fileName && right.citation.fileName && left.citation.fileName === right.citation.fileName && left.citation.page === right.citation.page) {
+    if (tokenOverlap(left.detail, right.detail) >= 0.6 || tokenOverlap(left.requirement, right.requirement) >= 0.6) return true;
+  }
+  return tokenOverlap(`${left.requirement} ${left.detail}`, `${right.requirement} ${right.detail}`) >= 0.72;
+}
+
+function sameText(a: string, b: string): boolean {
+  return tokenOverlap(a, b) >= 0.8 || normalise(a) === normalise(b);
+}
+
+function tokenOverlap(a: string, b: string): number {
+  const left = tokens(a);
+  const right = tokens(b);
+  if (!left.length || !right.length) return 0;
+  const set = new Set(left);
+  const hits = right.filter((token) => set.has(token)).length;
+  return hits / Math.max(left.length, right.length);
+}
+
+function tokens(value: string): string[] {
+  return normalise(value).split(" ").filter((token) => token.length > 2);
+}
+
+function normalise(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function isBoilerplate(value: string): boolean {
+  return /^(?:contents|introduction|definitions|conditions of tendering|request for tender)$/i.test(value.trim()) || value.split(" ").length <= 2 && /schedule|appendix|annexure/i.test(value);
+}
+
+function isPricingLine(value: string): boolean {
+  return /\b(?:pricing line|rate only|provisional sum item|item\s+\d+\.\d+)\b/i.test(value);
+}
+
+function isOptionalOrSuperseded(requirement: string, detail: string): boolean {
+  return /\b(?:optional|desirable|for information|if applicable|superseded|withdrawn)\b/i.test(`${requirement} ${detail}`);
+}
+
+function bySeverity(a: RedFlag, b: RedFlag): number {
+  const rank = { high: 0, medium: 1, low: 2 };
+  return rank[a.severity] - rank[b.severity];
+}
+
+function bump(stats: Record<string, MergeStats>, section: string, key: keyof MergeStats) {
+  stats[section] ??= { returned: 0, verified: 0, relocated: 0, discarded: 0 };
+  stats[section][key] += 1;
+}
+
+export function wrapAtWordBoundary(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const slice = value.slice(0, max);
+  const space = slice.lastIndexOf(" ");
+  return (space > 12 ? slice.slice(0, space) : slice).trim();
 }

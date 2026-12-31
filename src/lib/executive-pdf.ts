@@ -64,7 +64,7 @@ export async function buildExecutivePdf(
   );
   writer.gap(8);
   writer.line(
-    `${report.hardBlockerOverride ? "Verdict: NO-GO (Hard Blocker Override)" : `Verdict: ${report.verdict}`}     Score: ${report.score}/100     Analysis: ${report.analysisMode === "ai" ? "Parser + AI notes" : "AU/WA parser"}`,
+    `${report.hardBlockerOverride ? "Verdict: NO-GO (Hard Blocker Override)" : `Verdict: ${report.verdict}`}     Score: ${report.score}/100     Analysis: ${report.analysisLabel ?? (report.analysisMode === "ai" ? "AI extraction, quotes verified" : "AU/WA parser")}`,
   );
   if (report.hardBlockers?.length) {
     writer.muted(

@@ -95,7 +95,7 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
   });
 
   let verdict = report.verdict;
-  if ((missing.length > 0 || report.compliance.some((item) => item.status !== "pass" && item.id === "missing-docs")) && verdict === "GO") {
+  if ((missing.length > 0 || report.compliance.some((item) => item.status !== "pass" && item.id.startsWith("missing-docs"))) && verdict === "GO") {
     verdict = "CONDITIONAL";
   }
 

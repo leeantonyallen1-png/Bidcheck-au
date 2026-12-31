@@ -159,7 +159,7 @@ describe("Q QA multi-file pack", () => {
     const sample = await analyseSample();
     assert.equal(sample.principal, "City of Wattlebank");
     assert.equal(sample.verdict, "CONDITIONAL");
-    assert.equal(sample.score, 45);
+    assert.equal(sample.score, 55);
     assert.match(sample.dates.find((item) => item.id === "briefing")?.value ?? "", /Thursday 18 February 2027/);
 
     const under = await analyseSample({
@@ -178,7 +178,7 @@ describe("Q QA multi-file pack", () => {
       workersComp: false,
     });
     assert.equal(uninsured.verdict, "NO-GO");
-    assert.equal(uninsured.score, 14);
+    assert.equal(uninsured.score, 20);
     assert.equal(uninsured.hardBlockerOverride, true);
     const pl = uninsured.compliance.find((item) => item.id === "pl");
     const wc = uninsured.compliance.find((item) => item.id === "wc");

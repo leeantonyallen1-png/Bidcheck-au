@@ -113,7 +113,8 @@ describe("LLM-first paid extraction", () => {
     assert.match(report.dates.find((item) => item.id === "questions")?.value ?? "", /12 March 2027/);
     assert.notEqual(report.verdict, "NO-GO");
     assert.equal(report.compliance.some((item) => item.findingClass === "hard_blocker" && /bank guarantee/i.test(item.requirement)), false);
-    assert.ok(report.compliance.some((item) => /rule-detected, check|Signed form of tender/i.test(`${item.requirement} ${item.detail}`)));
+    assert.ok(report.compliance.some((item) => /Signed form of tender/i.test(`${item.requirement} ${item.detail}`)));
+    assert.equal(report.compliance.some((item) => /rule-detected, check/i.test(item.detail)), false);
   });
 
   it("drops a finding whose quote is not on the cited page", async () => {
