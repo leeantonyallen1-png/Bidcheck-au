@@ -1,4 +1,5 @@
 import { collapseLeadingVerbs } from "./imperatives";
+import { repairOutput } from "./output-guard";
 
 const ZONES = "AWST|ACST|ACDT|AEST|AEDT";
 
@@ -16,7 +17,7 @@ export function sanitiseText(value: string): string {
   next = next.replace(/\bfor\s+$/i, "").trim();
   next = next.replace(/\s+\./g, ".");
   next = next.replace(/\.{2,}/g, ".");
-  return next;
+  return repairOutput(next, "sanitise");
 }
 
 export function sanitiseReportText<T>(value: T): T {

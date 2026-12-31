@@ -1,6 +1,7 @@
 import { extractEvaluationCriteria } from "./evaluation";
 import { normaliseDateParts } from "./normalised-date";
-import { acceptablePrincipal, finaliseTitle, parseAuDate, type ParsedTender } from "./parser";
+import { deriveTitle } from "./derive-title";
+import { acceptablePrincipal, parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
 import { applyReconciledEvaluation } from "./reconcile";
@@ -137,7 +138,7 @@ function applyMetadata(
     return field.value;
   };
   const title = verified(extraction.metadata.tenderTitle, extraction.tenderTitle || parsed.tenderTitle);
-  if (title) parsed.tenderTitle = finaliseTitle(title);
+  if (title) parsed.tenderTitle = deriveTitle(title);
   const reference = verified(extraction.metadata.reference, extraction.reference || parsed.reference || "");
   if (reference) parsed.reference = reference;
   const issuer = verified(extraction.metadata.issuingOrganisation, extraction.issuingOrganisation || extraction.principal);
@@ -215,8 +216,8 @@ function mergeReturnables(
     const matched = obligations.find((obligation) => sameDocument(obligation.requirement, item.name));
     let requiredStatus = classifyReturnable(`${item.name}. ${item.quote}. ${citation.excerpt}. ${item.description}`, item.requiredStatus, item.name);
     if (matched?.findingClass === "hard_blocker" && requiredStatus === "required") requiredStatus = "required";
-    if (matched && /if applicable|where applicable|optional|alternative/i.test(`${matched.detail} ${item.quote}`) && requiredStatus === "required") {
-      requiredStatus = classifyReturnable(`${item.name}. ${matched.detail}. ${item.quote}`, item.requiredStatus, item.name);
+    if (matched?.findingClass === "hard_blocker" && !/\b(?:if applicable|where applicable|where subcontracting|if imported fill)\b/i.test(item.quote)) {
+      requiredStatus = "required";
     }
     if (matched && requiredStatus === "optional") continue;
     kept.push({
@@ -254,13 +255,15 @@ export function classifyReturnable(
   const optionalDocument = documentSentences.some(
     (sentence) =>
       !subsectionOnly(sentence) &&
-      /\b(?:optional|alternative offer|alternative tender|may submit|may be submitted)\b/i.test(sentence) &&
-      !/\b(?:not optional|mandatory)\b/i.test(sentence),
+      refersToDocument(sentence, documentName) &&
+      /\b(?:is optional|are optional|optional returnable|may submit|may be submitted)\b/i.test(sentence) &&
+      !/\b(?:not optional|mandatory|must|shall|required)\b/i.test(sentence),
   );
   if (optionalDocument) return "optional";
   const conditionalDocument = documentSentences.some(
     (sentence) =>
       !subsectionOnly(sentence) &&
+      refersToDocument(sentence, documentName) &&
       /\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes|if tendering|if the tenderer chooses)\b/i.test(sentence),
   );
   if (conditionalDocument) return "conditional";

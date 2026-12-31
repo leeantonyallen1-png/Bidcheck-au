@@ -1,7 +1,7 @@
 import { isoDateFromValue } from "./normalised-date";
 import { parseAuDate } from "./parser";
 import { parseClock } from "./normalised-date";
-import { shortDateLabel } from "./report-facts";
+import { formatDateTime } from "./format-datetime";
 import { formatCitation } from "./report-facts";
 import { MISSING_ADDENDUM_WARNING, type AnalysisReport } from "./types";
 import { exportFileName } from "./export-name";
@@ -201,9 +201,9 @@ export function downloadTenderIcs(report: AnalysisReport, schedules: TrackedSche
 function dateDescription(report: AnalysisReport, item: AnalysisReport["dates"][number]): string {
   const multiFile = (report.fileNames?.length ?? 0) > 1;
   return [
-    `${shortDateLabel(item.value)}${item.timezone ? ` (${item.timezone})` : ""}`,
+    formatDateTime(item, item.timezone),
     item.citation ? formatCitation(item.citation, multiFile) : null,
-    item.supersededValue ? `Previous ${item.label.toLowerCase()}, no longer applies: ${shortDateLabel(item.supersededValue)}` : null,
+    item.supersededValue ? `Previous ${item.label.toLowerCase()}, no longer applies: ${formatDateTime({ value: item.supersededValue, time: item.time, timezone: item.timezone }, item.timezone)}` : null,
     item.verificationWarning ||
       (report.incompletePack
         ? report.missingDocuments?.references.length

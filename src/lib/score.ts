@@ -15,6 +15,7 @@ import {
 } from "./insurance";
 import { classifyReturnable } from "./llm-merge";
 import { shortTitle } from "./requirement-extract";
+import { deriveTitle } from "./derive-title";
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
 import type { Citation } from "./types";
 import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
@@ -75,13 +76,14 @@ export function buildReport(options: {
     const matched = (parsed.obligations ?? []).find(
       (obligation) => documentIdentity(obligation.requirement, item.name),
     );
-    const source = `${item.name}. ${item.description ?? ""}. ${item.citation?.excerpt ?? ""}. ${matched?.detail ?? ""}`;
+    const source = `${item.name}. ${item.description ?? ""}. ${item.citation?.excerpt ?? ""}`;
     const classified = classifyReturnable(source, item.requiredStatus, item.name);
+    const ownConditional = /\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes)\b/i.test(item.citation?.excerpt ?? "");
     const status =
-      classified === "optional" || classified === "conditional"
-        ? classified
-        : matched?.findingClass === "hard_blocker"
-          ? "required"
+      matched?.findingClass === "hard_blocker" && !ownConditional
+        ? "required"
+        : classified === "optional" || classified === "conditional"
+          ? classified
           : requiredStatus;
     const ruledOut = profileRulesOut(profile, `${item.name} ${item.description ?? ""} ${item.citation?.excerpt ?? ""}`);
     const nextStatus = ruledOut ? "conditional" : status;
@@ -106,7 +108,7 @@ export function buildReport(options: {
     analysisMode: options.engine === "hybrid" ? "ai" : "parser",
     preview: false,
     fictionalSample: options.source === "sample",
-    tenderTitle: parsed.tenderTitle,
+    tenderTitle: deriveTitle(parsed.tenderTitle),
     principal: parsed.principal,
     reference: parsed.reference,
     verdict: scored.verdict,

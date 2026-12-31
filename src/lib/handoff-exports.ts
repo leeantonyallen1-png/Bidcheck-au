@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { buildDecisionBrief } from "./decision-brief";
 import { buildActionRegister, registerMatrixRows, registerPlainText, topRegisterActions } from "./handoff-register";
 import { buildTenderIcs } from "./ics";
+import { guardRenderedText } from "./output-guard";
 import { buildXlsx } from "./xlsx";
 import { FICTIONAL_SAMPLE_LABEL, type AnalysisReport } from "./types";
 
@@ -112,7 +113,7 @@ export function registerXlsx(report: AnalysisReport): Uint8Array {
 }
 
 export function registerEmailText(report: AnalysisReport): string {
-  return registerPlainText(report);
+  return registerPlainText(report).split("\n").map((line) => guardRenderedText(line, "email")).join("\n");
 }
 
 export async function buildHandoffPdf(report: AnalysisReport): Promise<Uint8Array> {
@@ -155,7 +156,7 @@ export async function buildHandoffPdf(report: AnalysisReport): Promise<Uint8Arra
     page.drawText(section.title, { x: 28, y, size: 12, font: bold, color: rgb(0.1, 0.12, 0.16) });
     y -= 18;
     for (const line of section.lines) {
-      const chunks = wrap(line, 130);
+      const chunks = wrap(guardRenderedText(line, "pdf"), 130);
       for (const chunk of chunks) {
         if (y < 36) {
           page = pdf.addPage([842, 595]);

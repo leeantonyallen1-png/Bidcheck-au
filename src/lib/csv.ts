@@ -1,3 +1,4 @@
+import { guardRenderedText } from "./output-guard";
 import { dateCardLabel, formatCitation, isBaselineCoverGap, supersededExportLabel } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
@@ -95,7 +96,8 @@ function csvLine(values: string[], width: number): string {
 }
 
 function csvCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  const guarded = guardRenderedText(value, "csv");
+  const safe = /^[=+\-@]/.test(guarded) ? `'${guarded}` : guarded;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 

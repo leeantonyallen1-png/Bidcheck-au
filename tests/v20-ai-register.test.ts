@@ -96,7 +96,7 @@ describe("v20 final register on the AI pipeline", () => {
     const fillRow = rows.find((row) => /imported fill/i.test(row.requirement));
     if (fillRow) {
       assert.equal(fillRow.status, "conditional");
-      assert.match(fillRow.action, /Conditional: required if/i);
+      assert.match(fillRow.action, /^If .+, .+; otherwise mark N\/A/i);
       assert.doesNotMatch(fillRow.action, /include only if you choose/i);
     }
     const missing = rows.find((row) => /geotech/i.test(row.requirement));

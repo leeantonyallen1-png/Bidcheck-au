@@ -1,9 +1,15 @@
+import { guardRenderedText } from "./output-guard";
+
+function guardCell(value: string): string {
+  return guardRenderedText(value, "xlsx");
+}
+
 export function buildXlsx(sheetName: string, rows: string[][]): Uint8Array {
   const sheet = rows
     .map(
       (row, rowIndex) =>
         `<row r="${rowIndex + 1}">${row
-          .map((cell, cellIndex) => `<c r="${columnName(cellIndex)}${rowIndex + 1}" t="inlineStr"><is><t>${escapeXml(cell)}</t></is></c>`)
+          .map((cell, cellIndex) => `<c r="${columnName(cellIndex)}${rowIndex + 1}" t="inlineStr"><is><t>${escapeXml(guardCell(cell))}</t></is></c>`)
           .join("")}</row>`,
     )
     .join("");

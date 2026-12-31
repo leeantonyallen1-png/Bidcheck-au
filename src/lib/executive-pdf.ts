@@ -89,7 +89,7 @@ export async function buildExecutivePdf(
 
   const close = closingFacts(report);
   writer.section("Key facts");
-  writer.line(`Closing: ${close.value}${close.timezone && !close.value.includes(close.timezone) ? ` ${close.timezone}` : ""}`);
+  writer.line(`Closing: ${close.value}`);
   writer.line(`Timezone: ${report.timezoneLabel || report.timezoneNote}`);
   writer.line(
     close.closed
