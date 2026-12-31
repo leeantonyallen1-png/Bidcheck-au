@@ -410,4 +410,26 @@ img.save(${JSON.stringify(pngPath)})
     assert.match(report.dates.find((item) => item.id === "closing")?.citation?.clause ?? "", /5\.2/);
     assert.doesNotMatch(report.dates.find((item) => item.id === "closing")?.citation?.clause ?? "", /4\.1/);
   });
+
+  it("falls back to unread pages when tesseract is missing instead of crashing", async () => {
+    const originalPath = process.env.PATH;
+    process.env.PATH = "/nonexistent-bidcheck-ocr";
+    try {
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const first = doc.addPage([595, 842]);
+      first.drawText("Tenders close at 2:00pm AWST on Thursday 18 March 2027.", { x: 36, y: 800, size: 12, font });
+      doc.addPage([595, 842]);
+      const report = await analysePdfPack({
+        files: [{ bytes: await doc.save(), fileName: "mixed.pdf" }],
+        profile: DEFAULT_PROFILE,
+        source: "upload",
+        includeLlm: false,
+      });
+      assert.ok((report.unreadPages ?? []).some((item) => /Page 2 of mixed\.pdf: not read/.test(item)));
+      assert.match(report.reasons[0] ?? "", /could not be read/);
+    } finally {
+      process.env.PATH = originalPath;
+    }
+  });
 });

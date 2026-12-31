@@ -20,27 +20,46 @@ export function pageHasUsableText(page: PageText): boolean {
   return page.text.replace(/[^A-Za-z]/g, "").length >= 12;
 }
 
+export async function tesseractStatus(): Promise<{ available: boolean; version: string | null }> {
+  try {
+    const output = await execFile("tesseract", ["--version"]);
+    const version = output.split("\n")[0]?.trim() || "tesseract";
+    return { available: true, version };
+  } catch {
+    return { available: false, version: null };
+  }
+}
+
 export async function ocrUnreadPages(bytes: Uint8Array, pages: PageText[]): Promise<PageText[]> {
   const unread = pages.filter((page) => !pageHasUsableText(page));
-  if (!unread.length) return pages.map((page) => ({ ...page, readMethod: page.readMethod ?? "text" }));
-  const pdf = await getDocumentProxy(bytes.slice());
-  const next = [...pages];
-  for (const page of unread) {
-    const result = await readPage(pdf, page);
-    const index = next.findIndex((item) => item.page === page.page && item.fileName === page.fileName);
-    if (index < 0) continue;
-    if (!result || result.text.replace(/[^A-Za-z]/g, "").length < 12 || result.confidence < 50) {
-      next[index] = { ...next[index], readMethod: "unread", ocrConfidence: result ? confidenceLabel(result.confidence) : null };
-      continue;
+  const tagged = pages.map((page) => ({ ...page, readMethod: page.readMethod ?? (pageHasUsableText(page) ? "text" : "unread") }));
+  if (!unread.length) return tagged;
+  try {
+    if (!reader && !(await tesseractStatus()).available) {
+      return tagged.map((page) => (pageHasUsableText(page) ? page : { ...page, readMethod: "unread" as const, ocrConfidence: null }));
     }
-    next[index] = {
-      ...next[index],
-      text: normalisePageText(`${result.text}\n[OCR ${confidenceLabel(result.confidence)} confidence]`),
-      readMethod: "ocr",
-      ocrConfidence: confidenceLabel(result.confidence),
-    };
+    const pdf = await getDocumentProxy(bytes.slice());
+    const next = [...tagged];
+    for (const page of unread) {
+      const result = await readPage(pdf, page);
+      const index = next.findIndex((item) => item.page === page.page && item.fileName === page.fileName);
+      if (index < 0) continue;
+      if (!result || result.text.replace(/[^A-Za-z]/g, "").length < 12 || result.confidence < 50) {
+        next[index] = { ...next[index], readMethod: "unread", ocrConfidence: result ? confidenceLabel(result.confidence) : null };
+        continue;
+      }
+      next[index] = {
+        ...next[index],
+        text: normalisePageText(`${result.text}\n[OCR ${confidenceLabel(result.confidence)} confidence]`),
+        readMethod: "ocr",
+        ocrConfidence: confidenceLabel(result.confidence),
+      };
+    }
+    return next;
+  } catch (error) {
+    console.error("OCR fallback to unread", error instanceof Error ? error.message : "unknown error");
+    return tagged.map((page) => (pageHasUsableText(page) ? { ...page, readMethod: page.readMethod ?? "text" } : { ...page, readMethod: "unread" as const }));
   }
-  return next;
 }
 
 async function readPage(pdf: Awaited<ReturnType<typeof getDocumentProxy>>, page: PageText): Promise<OcrResult | null> {

@@ -40,7 +40,16 @@ export async function analysePdfPack(options: {
   for (const file of options.files) {
     try {
       const extracted = await extractPdfPages(file.bytes, file.fileName);
-      pages.push(...(await ocrUnreadPages(file.bytes, extracted)));
+      try {
+        pages.push(...(await ocrUnreadPages(file.bytes, extracted)));
+      } catch (error) {
+        console.error("OCR unavailable", error instanceof Error ? error.message : "unknown error");
+        pages.push(
+          ...extracted.map((page) =>
+            pageHasUsableText(page) ? { ...page, readMethod: page.readMethod ?? "text" } : { ...page, readMethod: "unread" as const },
+          ),
+        );
+      }
     } catch (error) {
       if (options.files.length === 1) throw error;
       unreadDocuments.push(
