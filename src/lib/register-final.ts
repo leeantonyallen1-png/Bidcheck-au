@@ -1,5 +1,5 @@
 import { deriveTitle } from "./derive-title";
-import { formatDateTime } from "./format-datetime";
+import { formatCutoff, formatDateTime } from "./format-datetime";
 import { buildActionRegister } from "./handoff-register";
 import { isoDateFromValue } from "./normalised-date";
 import { guardUnknown } from "./output-guard";
@@ -54,11 +54,12 @@ export function documentsMatch(left: string, right: string): boolean {
   const a = topicKey(left);
   const b = topicKey(right);
   if (!a || !b) return false;
-  if (a === b || a.includes(b) || b.includes(a)) return true;
-  const leftTokens = new Set(a.split(" "));
-  const rightTokens = b.split(" ");
+  if (a === b) return true;
+  const leftTokens = new Set(a.split(" ").filter((token) => token.length > 3));
+  const rightTokens = b.split(" ").filter((token) => token.length > 3);
+  if (!leftTokens.size || !rightTokens.length) return false;
   const overlap = rightTokens.filter((token) => leftTokens.has(token)).length;
-  return overlap >= 1 && overlap >= Math.min(leftTokens.size, rightTokens.length) - 1 && Math.min(a.length, b.length) >= 6;
+  return overlap >= 2 && overlap === Math.min(leftTokens.size, rightTokens.length);
 }
 
 export function quoteSupportsRequirement(requirement: string, quote: string): boolean {
@@ -258,8 +259,14 @@ export function dueFromEvidence(report: AnalysisReport, evidence: string, fallba
     .sort((left, right) => (left.iso ?? "").localeCompare(right.iso ?? ""))[0];
   if (!earlier?.iso) return fallback;
   const zone = report.dates.find((item) => item.id === "closing")?.timezone ?? null;
-  const formatted = formatDateTime({ value: `${earlier.window} ${earlier.iso}`, timezone: zone }, zone);
-  const time = formatted.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? "";
+  const sourceZone = earlier.window.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1] ?? zone;
+  const time = earlier.window.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i)?.[0] ?? "";
+  const tenderZone = zone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1] ?? null;
+  if (time && sourceZone && tenderZone && sourceZone.toUpperCase() !== tenderZone.toUpperCase()) {
+    return `${earlier.iso} ${formatCutoff(time, sourceZone, tenderZone)}`;
+  }
+  const formatted = formatDateTime({ value: `${earlier.window} ${earlier.iso}`, timezone: sourceZone ?? zone }, sourceZone ?? zone);
+  const clock = formatted.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? "";
   const zoneToken = formatted.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/)?.[1] ?? "";
-  return [earlier.iso, time, zoneToken].filter(Boolean).join(" ");
+  return [earlier.iso, clock, zoneToken].filter(Boolean).join(" ");
 }

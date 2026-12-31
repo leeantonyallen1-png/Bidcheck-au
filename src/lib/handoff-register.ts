@@ -46,12 +46,13 @@ export type ActionRegisterRow = {
 
 export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[] {
   if (report.preview) return [];
+  if (report.actionRegister?.length) return report.actionRegister;
   const rows: ActionRegisterRow[] = [];
   const used = new Set<string>();
 
   const formFields = report.compliance.filter((item) => item.id.startsWith("field-"));
   for (const item of report.compliance) {
-    if (item.findingClass === "post_award" || item.id.startsWith("field-")) continue;
+    if (item.id.startsWith("field-")) continue;
     const schedule = matchingSchedule(report.schedules, item.requirement) ?? matchingSchedule(report.schedules, item.title ?? "");
     const row = complianceRow(report, item, schedule);
     const fields = fieldsFor(formFields, row.requirement, schedule?.name);
@@ -142,15 +143,6 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
 export function buildInformationItems(report: AnalysisReport): InformationItem[] {
   if (report.preview) return [];
   const items: InformationItem[] = [];
-  for (const item of report.compliance.filter((row) => row.findingClass === "post_award")) {
-    items.push({
-      id: item.id,
-      category: "Post-award",
-      requirement: item.requirement,
-      detail: item.detail,
-      source: sourceLabel(item.citation),
-    });
-  }
   for (const date of report.dates) {
     if (datePassed(date.value, report) || date.supersededValue) {
       items.push({
@@ -255,6 +247,8 @@ function complianceRow(report: AnalysisReport, item: ComplianceItem, schedule: S
       trigger: item.condition,
       cutoff: dueForCompliance(report, item, schedule, status),
       questionsClosed: questionsClosed(report),
+      buyer: report.principal,
+      questionsDeadline: questionsDeadline(report),
     }),
     owner: ownerFor(`${requirement} ${item.category} ${item.detail}`),
     due: dueForCompliance(report, item, schedule, status),
@@ -333,12 +327,15 @@ function finishRow(
 
 function compareRows(left: ActionRegisterRow, right: ActionRegisterRow): number {
   if (left.priority !== right.priority) return left.priority - right.priority;
-  if (left.priority === 2 && left.dueSort !== right.dueSort) return left.dueSort.localeCompare(right.dueSort);
+  if (left.category !== right.category) return left.category.localeCompare(right.category);
+  if (left.dueSort !== right.dueSort) return left.dueSort.localeCompare(right.dueSort);
   return left.requirement.localeCompare(right.requirement);
 }
 
 function statusForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined): RegisterStatus {
   const own = `${item.citation?.excerpt ?? ""} ${schedule?.citation?.excerpt ?? ""}`;
+  if (item.findingClass === "post_award") return item.coverageComparison === "meets" ? "Met per profile: attach evidence" : "required";
+  if (/\b(?:encouraged|desirable|preferred)\b/i.test(own) && !/\b(?:must|shall|mandatory)\b/i.test(own)) return "optional";
   if (item.findingClass === "hard_blocker" && !ownClauseConditional(own)) {
     if (item.attendanceReported || item.coverageComparison === "meets" || /profile says current|profile meets|marked on your profile/i.test(item.detail)) return "Met per profile: attach evidence";
     if (item.status === "missing") return "missing";
@@ -364,21 +361,23 @@ function statusForSchedule(schedule: ScheduleItem): RegisterStatus {
 }
 
 function priorityForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined, status: RegisterStatus): number {
+  if (/portal|registration|encrypt|questions|cutoff/i.test(`${item.requirement} ${item.detail}`)) return 2;
+  if (item.findingClass === "post_award") return 6;
   if (status === "optional" || status === "conditional") return 5;
   if (status === "Met per profile: attach evidence") return 2;
   if (item.findingClass === "hard_blocker" || item.findingClass === "missing_information" || item.status === "missing") return 1;
   if (schedule?.requiredStatus === "required") return 2;
   if (item.findingClass === "commercial") return 3;
-  if (item.findingClass === "pre_award" || item.findingClass === "post_award") return 4;
+  if (item.findingClass === "pre_award") return 4;
   return 2;
 }
 
 function categoryForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined): string {
+  if (item.findingClass === "post_award") return "After award";
   if (item.findingClass === "missing_information") return "Missing document";
   if (schedule) return "Returnable";
   if (item.findingClass === "hard_blocker") return "Mandatory Submission Requirements";
   if (item.findingClass === "pre_award") return "Pre-award";
-  if (item.findingClass === "post_award") return "Post-award";
   if (item.findingClass === "unconfirmed_information") return "Unconfirmed";
   return item.category || "Compliance";
 }
@@ -411,7 +410,8 @@ function dueForCompliance(
   schedule: ScheduleItem | undefined,
   status: RegisterStatus,
 ): string {
-  if (status === "optional" || status === "conditional" || status === "n/a") return optionalDue(report);
+  if (item.findingClass === "post_award") return "Post-award";
+  if (status === "optional" || status === "conditional" || status === "n/a") return "N/A";
   if (/questions|clarification/i.test(item.requirement)) {
     const questions = report.dates.find((date) => date.id === "questions");
     if (questions && !datePassed(questions.value, report)) return dateDue(questions);
@@ -446,7 +446,13 @@ function workedBackDue(report: AnalysisReport, daysBefore: number): string {
 }
 
 function optionalDue(report: AnalysisReport): string {
-  return `Optional — no pre-close target. Closing remains ${closingDue(report)}.`;
+  void report;
+  return "N/A";
+}
+
+function questionsDeadline(report: AnalysisReport): string | null {
+  const questions = report.dates.find((date) => date.id === "questions");
+  return questions ? formatDateTime(questions, questions.timezone) : null;
 }
 
 function preCloseCutoffDue(report: AnalysisReport): string {
@@ -547,16 +553,34 @@ function finaliseRow(report: AnalysisReport, row: ActionRegisterRow): ActionRegi
     status = /^N\/A|rules this condition out/i.test(row.finding) ? "n/a" : "conditional";
   } else if (status === "conditional" || status === "n/a") {
     status = "required";
+  } else if (/\b(?:encouraged|desirable|preferred|optional)\b/i.test(`${row.requirement} ${own}`) && !/\b(?:must|shall|mandatory)\b/i.test(own)) {
+    status = "optional";
   } else if (status === "optional" && !/\[\s*optional\s*\]|\(\s*optional\s*\)|\boptional\b|\b(?:may submit|may be submitted)\b/i.test(own)) {
     status = "required";
   }
+  if (row.category === "After award" && status === "missing") status = "required";
   const trigger = (own.match(/\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes[^.]{0,40})/i)?.[0] ?? "").replace(/^if\s+/i, "");
   const action = status === "conditional" || status === "n/a"
     ? buildAction({ requirement: row.requirement, status, category: row.category, trigger, finding: row.finding })
     : row.action;
   const cutoff = /portal|encrypt|registration|questions|briefing|site visit|geotech|not attached|missing/i.test(evidence);
-  const due = cutoff ? dueFromEvidence(report, evidence, row.due) : row.due;
-  return { ...row, status, action: sanitiseText(action), due: sanitiseText(due), finding: status === "conditional" && trigger ? `${row.finding} Conditional: required if ${trigger}.` : row.finding };
+  const due = sanitiseDue(cutoff ? dueFromEvidence(report, evidence, row.due) : row.due, row.category);
+  const finding = accreditationFinding(report, row, status === "conditional" && trigger ? `${row.finding} Conditional: required if ${trigger}.` : row.finding);
+  return { ...row, status, action: sanitiseText(status === "optional" ? buildAction({ requirement: row.requirement, status, category: row.category }) : action), due, finding };
+}
+
+function sanitiseDue(due: string, category: string): string {
+  if (category === "After award") return "Post-award";
+  if (!due || /^(optional|required|conditional|n\/a)\b/i.test(due.trim())) return "N/A";
+  return sanitiseText(due);
+}
+
+function accreditationFinding(report: AnalysisReport, row: ActionRegisterRow, finding: string): string {
+  if (!/iso\s?9001|quality accreditation|certification/i.test(`${row.requirement} ${finding}`)) return finding;
+  if (report.compliance.some((item) => /iso\s?9001/i.test(item.requirement) && item.alternativePath)) {
+    return `${finding} The profile relies on the alternative certification path stated in the tender.`;
+  }
+  return finding;
 }
 
 function matchScore(requirement: string, quote: string): number {

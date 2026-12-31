@@ -11,6 +11,8 @@ export type ActionRequest = {
   cutoff?: string | null;
   fields?: string[];
   questionsClosed?: boolean;
+  buyer?: string | null;
+  questionsDeadline?: string | null;
 };
 
 export function buildAction(row: ActionRequest): string {
@@ -18,7 +20,7 @@ export function buildAction(row: ActionRequest): string {
   if (source && startsWithImperative(source) && outputGuardIssues(source).length === 0 && !/^(Complete|Prepare)\b/i.test(source)) {
     return ensureStop(source);
   }
-  const name = row.requirement.replace(/\s+/g, " ").trim();
+  const name = actionSubject(row.requirement);
   const trigger = row.trigger?.replace(/\s+/g, " ").trim() || "the stated condition applies";
   if (row.status === "n/a") return ensureStop(`Mark ${name} as N/A because the profile rules out ${trigger}`);
   if (row.status === "conditional" || row.category === "Returnable" && row.status === "conditional") {
@@ -32,8 +34,10 @@ export function buildAction(row: ActionRequest): string {
     return ensureStop(`Attach the evidence for ${name}`);
   }
   if (/missing document/i.test(row.category) || row.status === "missing") {
-    if (row.questionsClosed) return ensureStop(`Rely on the documents as they stand for ${name}, and record the pricing assumption or qualification used`);
-    return ensureStop(`Obtain and attach ${name}`);
+    if (row.questionsClosed) return ensureStop(`Price on the documents as they stand and record an assumption/qualification for ${name}`);
+    const buyer = row.buyer?.trim() || "the buyer";
+    const deadline = row.questionsDeadline?.trim();
+    return ensureStop(deadline ? `Request ${name} from ${buyer} before the questions deadline ${deadline}` : `Request ${name} from ${buyer} before the questions deadline`);
   }
   if (/portal|registration|encrypt|encryption/i.test(`${name} ${row.category} ${row.finding ?? ""}`)) {
     return ensureStop(`Verify ${name} before ${row.cutoff || "the registration cutoff"}`);
@@ -53,6 +57,16 @@ export function buildAction(row: ActionRequest): string {
   if (/pre-award/i.test(row.category)) return ensureStop(`Arrange ${name} before award`);
   if (row.status === "to confirm") return ensureStop(`Confirm ${name} against the tender documents`);
   return ensureStop(`Lodge ${name} with the tender`);
+}
+
+function actionSubject(requirement: string): string {
+  const name = requirement.replace(/\s+/g, " ").trim();
+  if (/^signed\s+/i.test(name)) return name.replace(/^signed\s+/i, "");
+  if (/^(completed|acknowledged)\s+/i.test(name)) return name.replace(/^(completed|acknowledged)\s+/i, "");
+  if (startsWithImperative(name) || /^(submit|complete|provide|enclose|verify|acknowledge)\b/i.test(name)) {
+    return name.replace(/^(submit|complete|provide|enclose|verify|acknowledge)\s+/i, "");
+  }
+  return name;
 }
 
 function ensureStop(value: string): string {

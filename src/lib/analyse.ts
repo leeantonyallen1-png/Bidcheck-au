@@ -36,7 +36,11 @@ export async function analysePdfPack(options: {
   profile?: Partial<CompanyProfile>;
   source: "upload" | "sample";
   includeLlm?: boolean;
+  fallbackV21?: boolean;
 }): Promise<AnalysisReport> {
+  const scanStarted = Date.now();
+  const { registerMode } = await import("./register-mode");
+  const useOnePass = registerMode() === "onepass" && options.includeLlm === true && !options.fallbackV21;
   const pages: PageText[] = [];
   const unreadDocuments: string[] = [];
   const extractedFiles = await Promise.all(
@@ -108,7 +112,7 @@ export async function analysePdfPack(options: {
   let reducedAccuracy = false;
   let sectionFailures: string[] = [];
   let structuredMissing = missingDocuments;
-  if (options.includeLlm === true) {
+  if (options.includeLlm === true && !useOnePass) {
     try {
       const extraction = await extractStructured(pages);
       if (!extraction) {
@@ -136,7 +140,7 @@ export async function analysePdfPack(options: {
     }
   }
   let llm =
-    options.includeLlm === true && !reducedAccuracy
+    options.includeLlm === true && !useOnePass && !reducedAccuracy
       ? await enrichWithLlm(pages, {
           dates: parsed.dates,
           assessmentDate: profile.assessmentDate,
@@ -147,7 +151,7 @@ export async function analysePdfPack(options: {
           evaluationCriteria: parsed.evaluationCriteria,
         })
       : null;
-  if (options.includeLlm === true && !reducedAccuracy && !llm) {
+  if (options.includeLlm === true && !useOnePass && !reducedAccuracy && !llm) {
     llm = await enrichWithLlm(pages, {
       dates: parsed.dates,
       assessmentDate: profile.assessmentDate,
@@ -216,6 +220,11 @@ export async function analysePdfPack(options: {
   }
   const structuredUsage = takeStructuredUsage();
   const notesUsage = takeLastLlmUsage();
+  const v21Usage = {
+    inputTokens: (structuredUsage?.inputTokens ?? 0) + (notesUsage?.inputTokens ?? 0),
+    outputTokens: (structuredUsage?.outputTokens ?? 0) + (notesUsage?.outputTokens ?? 0),
+    estimatedCostUsd: Number(((structuredUsage?.estimatedCostUsd ?? 0) + (notesUsage?.estimatedCostUsd ?? 0)).toFixed(6)),
+  };
   if (structuredUsage || notesUsage) {
     const { rememberAnalysisUsage } = await import("./llm");
     rememberAnalysisUsage({
@@ -225,7 +234,71 @@ export async function analysePdfPack(options: {
       estimatedCostUsd: Number(((structuredUsage?.estimatedCostUsd ?? 0) + (notesUsage?.estimatedCostUsd ?? 0)).toFixed(6)),
     });
   }
-  return finaliseAnalysis(report, pages);
+  const finalised = finaliseAnalysis(report, pages);
+  if (!useOnePass) {
+    const logged = await applyOnePassRegister(finalised, pages, profile, false, scanStarted);
+    if (logged.registerUsage) {
+      logged.registerUsage = { ...logged.registerUsage, ...v21Usage, modelMs: Date.now() - scanStarted };
+      console.info("Register scan", logged.registerUsage);
+    }
+    return logged;
+  }
+  const applied = await applyOnePassRegister(finalised, pages, profile, true, scanStarted);
+  if (applied.registerMode === "onepass") {
+    applied.analysisMode = "ai";
+    applied.engine = "hybrid";
+    applied.analysisLabel = "One-pass register, quotes verified";
+    return applied;
+  }
+  try {
+    return await analysePdfPack({ ...options, fallbackV21: true });
+  } catch (error) {
+    console.info("One-pass fallback kept the v21 parser register", error instanceof Error ? error.message : "unknown error");
+    return applied;
+  }
+}
+
+async function applyOnePassRegister(
+  report: AnalysisReport,
+  pages: PageText[],
+  profile: CompanyProfile,
+  includeLlm: boolean,
+  scanStarted: number,
+): Promise<AnalysisReport> {
+  const { registerMode } = await import("./register-mode");
+  const mode = registerMode();
+  if (mode !== "onepass" || !includeLlm || report.preview) {
+    const { buildActionRegister } = await import("./handoff-register");
+    report.registerMode = "v21";
+    report.registerUsage = { mode: "v21", inputTokens: 0, outputTokens: 0, estimatedCostUsd: 0, modelMs: Date.now() - scanStarted, rows: buildActionRegister(report).length };
+    console.info("Register scan", report.registerUsage);
+    return report;
+  }
+  const { buildOnePassRegister, takeOnePassUsage } = await import("./onepass-register");
+  const rows = await buildOnePassRegister(pages, profile, report);
+  const usage = takeOnePassUsage();
+  if (!rows?.length) {
+    console.info("One-pass register fell back to the v21 register");
+    report.registerMode = "v21";
+    return report;
+  }
+  report.actionRegister = rows;
+  report.registerMode = "onepass";
+  report.reasons = [
+    `These register items are not met or not confirmed: ${rows.filter((row) => row.status === "required" || row.status === "missing" || row.status === "to confirm").slice(0, 4).map((row) => row.requirement).join("; ") || "none"}.`,
+    ...report.reasons.filter((reason) => !/not met or not confirmed/i.test(reason)),
+  ].slice(0, 8);
+  report.registerUsage = {
+    mode: "onepass",
+    inputTokens: usage?.inputTokens ?? 0,
+    outputTokens: usage?.outputTokens ?? 0,
+    estimatedCostUsd: usage?.estimatedCostUsd ?? 0,
+    modelMs: usage?.modelMs ?? Date.now() - scanStarted,
+    rows: rows.length,
+  };
+  console.info("Register scan", report.registerUsage);
+  const { guardUnknown } = await import("./output-guard");
+  return guardUnknown(report, "onepass");
 }
 
 function fallbackBriefing(report: AnalysisReport): NonNullable<AnalysisReport["briefing"]> {
