@@ -1,0 +1,115 @@
+import type { AnalysisReport, Citation, Verdict } from "./types";
+
+export type DecisionItem = {
+  id: string;
+  title: string;
+  detail: string;
+  status?: string;
+  citation: Citation | null;
+  evidence: "verified" | "manual";
+};
+
+export type DecisionBrief = {
+  verdict: Verdict;
+  reasons: DecisionItem[];
+  mandatory: DecisionItem[];
+  preAward: DecisionItem[];
+  missing: DecisionItem[];
+  commercial: DecisionItem[];
+  confidence: {
+    notRead: string[];
+    portalChecks: string[];
+    ocr: string;
+    assumptions: string[];
+  };
+};
+
+export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
+  const mandatory = report.compliance
+    .filter((item) => item.findingClass === "hard_blocker")
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.id === "portal" ? "manual" : "verified"));
+  const preAward = report.compliance
+    .filter((item) => item.findingClass === "pre_award")
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, "verified"));
+  const missing: DecisionItem[] = [];
+  if (report.missingDocuments) {
+    missing.push(
+      toItem(
+        "missing-docs",
+        report.missingDocuments.title,
+        `${report.missingDocuments.detail} ${report.missingDocuments.references.join(", ")}`,
+        "check",
+        null,
+        "manual",
+      ),
+    );
+  }
+  for (const date of report.dates) {
+    if (!date.citation || /not clearly extracted|not extracted/i.test(date.value)) {
+      missing.push(toItem(`unknown-${date.id}`, date.label, date.value, "check", date.citation, "manual"));
+    }
+  }
+  if (report.incompletePack || report.missingDocuments) {
+    missing.push(
+      toItem(
+        "portal-addenda",
+        "Portal notices and addenda not uploaded",
+        "Requires manual portal check. BidCheck can only assess the documents that were uploaded.",
+        "check",
+        null,
+        "manual",
+      ),
+    );
+  }
+  const commercial = report.redFlags.map((flag) =>
+    toItem(flag.id, flag.title, flag.detail, flag.severity, flag.citation, "verified"),
+  );
+
+  const reasons: DecisionItem[] = report.reasons.slice(0, 8).map((reason, index) => {
+    const citation =
+      report.hardBlockers[index] != null
+        ? report.compliance.find((item) => reason.includes(item.requirement))?.citation ?? null
+        : report.dates.find((item) => item.id === "closing")?.citation ?? null;
+    return toItem(`reason-${index}`, report.verdict, reason, report.verdict, citation, citation ? "verified" : "manual");
+  });
+
+  let verdict = report.verdict;
+  if ((missing.length > 0 || report.compliance.some((item) => item.status !== "pass" && item.id === "missing-docs")) && verdict === "GO") {
+    verdict = "CONDITIONAL";
+  }
+
+  return {
+    verdict,
+    reasons,
+    mandatory,
+    preAward,
+    missing,
+    commercial,
+    confidence: {
+      notRead: report.missingDocuments?.references ?? [],
+      portalChecks: [
+        "Tenders WA, VendorPanel or the principal portal may hold notices that were not uploaded.",
+        "Addenda, clarifications and briefing registers need a manual portal check.",
+        ...(report.compliance.some((item) => item.id === "portal")
+          ? ["Vendor-portal prequalification cannot be verified from the uploaded PDFs."]
+          : []),
+      ],
+      ocr: "Analysis uses extractable PDF text. Image-only or unreadable pages are rejected or left unverified, and are never scored as a pass.",
+      assumptions: [
+        "Insurance, licence and ISO answers come from the profile you entered. They are self-reported until a certificate is checked.",
+        "BidCheck does not replace reading the tender documents.",
+      ],
+    },
+  };
+}
+
+function toItem(
+  id: string,
+  title: string,
+  detail: string,
+  status: string | undefined,
+  citation: Citation | null,
+  evidence: "verified" | "manual",
+): DecisionItem {
+  return { id, title, detail, status, citation, evidence };
+}

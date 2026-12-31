@@ -2,7 +2,19 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { DecisionBriefPanel } from "@/components/decision-brief";
 import { CHALLENGE_PACKS, CHALLENGE_PRESETS, type ChallengePackId } from "@/lib/challenge-catalog";
+import {
+  actionChecklistRows,
+  buildHandoffPdf,
+  commercialRiskRows,
+  downloadBytes,
+  downloadText,
+  handoffCalendar,
+  matrixXlsx,
+  prioritisedMatrixRows,
+  rowsToCsv,
+} from "@/lib/handoff-exports";
 import { trackEvent } from "@/lib/analytics";
 import {
   DEFAULT_PROFILE,
@@ -299,6 +311,27 @@ export function ChallengeApp() {
             ))}
           </ul>
           {report.briefing ? <p>{report.briefing.summary}</p> : null}
+          <DecisionBriefPanel report={report} onJump={jumpTo} />
+          <div className="action-group">
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(prioritisedMatrixRows(report)), "challenge-matrix.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Compliance matrix CSV
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadBytes(matrixXlsx(report), "challenge-matrix.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Compliance matrix XLSX
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(actionChecklistRows(report)), "challenge-actions.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Action checklist
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(commercialRiskRows(report)), "challenge-risks.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Commercial risks
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(handoffCalendar(report), "challenge-dates.ics", "text/calendar"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Key dates (.ics)
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => { void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, "challenge-handoff.pdf", "application/pdf")); trackEvent("challenge_export", { path: "/challenge" }); }}>
+              Handoff PDF
+            </button>
+          </div>
           <div className="finding-list">
             {findings.map((finding) => (
               <article key={finding.id} className="finding-card">

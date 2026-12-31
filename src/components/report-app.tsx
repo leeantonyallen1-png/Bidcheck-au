@@ -14,7 +14,18 @@ import {
   HardHat,
   Sparkles,
 } from "lucide-react";
+import { DecisionBriefPanel } from "@/components/decision-brief";
 import { downloadCsv } from "@/lib/csv";
+import {
+  actionChecklistRows,
+  buildHandoffPdf,
+  commercialRiskRows,
+  downloadBytes,
+  downloadText,
+  matrixXlsx,
+  prioritisedMatrixRows,
+  rowsToCsv,
+} from "@/lib/handoff-exports";
 import { downloadExecutivePdf } from "@/lib/executive-pdf";
 import { downloadTenderIcs } from "@/lib/ics";
 import {
@@ -352,6 +363,49 @@ export function ReportApp({
               Export CSV
             </button>
             <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(prioritisedMatrixRows(report)), `${report.reference ?? "bidcheck"}-matrix.csv`, "text/csv")}
+            >
+              Compliance matrix CSV
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadBytes(matrixXlsx(report), `${report.reference ?? "bidcheck"}-matrix.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+            >
+              Compliance matrix XLSX
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(actionChecklistRows(report)), `${report.reference ?? "bidcheck"}-actions.csv`, "text/csv")}
+            >
+              Action checklist
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(commercialRiskRows(report)), `${report.reference ?? "bidcheck"}-risks.csv`, "text/csv")}
+            >
+              Commercial risks
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => {
+                if (!sampleSettled) return;
+                void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, `${report.reference ?? "bidcheck"}-handoff.pdf`, "application/pdf"));
+              }}
+            >
+              Handoff PDF
+            </button>
+            <button
               className="btn btn-line"
               type="button"
               onClick={exportCalendar}
@@ -381,6 +435,8 @@ export function ReportApp({
           {FICTIONAL_SAMPLE_LABEL}
         </div>
       ) : null}
+
+      {locked ? null : <DecisionBriefPanel report={report} />}
 
       {report.hardBlockerOverride && report.hardBlockers?.length ? (
         <section className="card hard-blocker-banner" role="alert">
