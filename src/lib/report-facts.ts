@@ -86,12 +86,15 @@ export function dateCardLabel(item: AnalysisReport["dates"][number]): string {
     : !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(base) && item.citation?.excerpt
       ? item.citation.excerpt.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? null
       : null;
-  const zone = item.timezone && !base.toUpperCase().includes(item.timezone.toUpperCase()) ? item.timezone : null;
+  const zoneToken = item.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;
+  const zone = zoneToken && !new RegExp(`\\b${zoneToken}\\b`, "i").test(base) ? zoneToken : null;
   return [base, time, zone].filter(Boolean).join(" · ");
 }
 
 export function shortDateLabel(value: string): string {
-  const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "");
+  const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "")
+    ?? value.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/)?.[0]
+    ?? null;
   const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;
   const named = value.match(
     /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,

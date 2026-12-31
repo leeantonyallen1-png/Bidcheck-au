@@ -40,8 +40,8 @@ export async function ocrUnreadPages(bytes: Uint8Array, pages: PageText[]): Prom
     }
     const pdf = await getDocumentProxy(bytes.slice());
     const next = [...tagged];
-    for (const page of unread) {
-      const result = await readPage(pdf, page);
+    const results = await Promise.all(unread.map(async (page) => ({ page, result: await readPage(pdf, page) })));
+    for (const { page, result } of results) {
       const index = next.findIndex((item) => item.page === page.page && item.fileName === page.fileName);
       if (index < 0) continue;
       if (!result || result.text.replace(/[^A-Za-z]/g, "").length < 12 || result.confidence < 50) {

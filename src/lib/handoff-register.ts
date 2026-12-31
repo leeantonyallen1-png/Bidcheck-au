@@ -11,6 +11,7 @@ export type RegisterStatus =
   | "profile meets, evidence to attach"
   | "optional"
   | "conditional"
+  | "n/a"
   | "historical"
   | "superseded";
 
@@ -48,7 +49,7 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
   const formFields = report.compliance.filter((item) => item.id.startsWith("field-"));
   for (const item of report.compliance) {
     if (item.findingClass === "post_award" || item.id.startsWith("field-")) continue;
-    const schedule = matchingSchedule(report.schedules, item.requirement);
+    const schedule = matchingSchedule(report.schedules, item.requirement) ?? matchingSchedule(report.schedules, item.title ?? "");
     const row = complianceRow(report, item, schedule);
     const fields = fieldsFor(formFields, row.requirement, schedule?.name);
     if (fields.length) {
@@ -58,7 +59,11 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
     }
     rows.push(row);
     used.add(item.id);
-    if (schedule) used.add(schedule.id);
+    if (schedule) {
+      used.add(schedule.id);
+      row.sources = joinSources(row.sources, sourceLabel(schedule.citation));
+      row.finding = sanitiseText(`${row.finding} Returnable reference: ${schedule.name}.`);
+    }
   }
 
   for (const schedule of report.schedules) {
@@ -118,7 +123,9 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
     }));
   }
 
-  return mergeDuplicateRows(rows).sort(compareRows);
+  return mergeDuplicateRows(rows)
+    .filter((row) => row.evidenceQuote && !/^No verbatim quote extracted/i.test(row.evidenceQuote) && row.page)
+    .sort(compareRows);
 }
 
 export function buildInformationItems(report: AnalysisReport): InformationItem[] {
@@ -183,7 +190,7 @@ export function registerPlainText(report: AnalysisReport): string {
   const close = report.dates.find((item) => item.id === "closing");
   const lines = [
     `${report.verdict} — ${report.principal} — ${report.tenderTitle}`,
-    close ? `Effective closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}` : "Effective closing: not extracted",
+    close ? `Effective closing: ${closingLine(close)}` : "Effective closing: not extracted",
     "Suggested owners and internal dates are assignments for the bid team, not tender conditions.",
     "Priority 1 blockers, then mandatory returnables by due date, then commercial risks, then later obligations, then optional items.",
     "",
@@ -311,8 +318,9 @@ function compareRows(left: ActionRegisterRow, right: ActionRegisterRow): number 
 }
 
 function statusForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined): RegisterStatus {
+  if (schedule?.description?.startsWith("N/A")) return "n/a";
   if (schedule?.requiredStatus === "optional" || item.findingClass === "desirable") return "optional";
-  if (schedule?.requiredStatus === "conditional" || item.condition) return "conditional";
+  if (schedule?.requiredStatus === "conditional" || item.condition || /if applicable|where subcontracting|if imported fill/i.test(`${item.requirement} ${item.detail} ${item.condition ?? ""}`)) return "conditional";
   if (item.attendanceReported || item.coverageComparison === "meets" || /profile says current|profile meets|marked on your profile/i.test(item.detail)) {
     return "Met per profile: attach evidence";
   }
@@ -322,8 +330,9 @@ function statusForCompliance(item: ComplianceItem, schedule: ScheduleItem | unde
 }
 
 function statusForSchedule(schedule: ScheduleItem): RegisterStatus {
+  if (schedule.description?.startsWith("N/A")) return "n/a";
   if (schedule.requiredStatus === "optional") return "optional";
-  if (schedule.requiredStatus === "conditional" || !schedule.required) return "conditional";
+  if (schedule.requiredStatus === "conditional" || !schedule.required || /if applicable|where subcontracting|if imported fill/i.test(`${schedule.name} ${schedule.description ?? ""} ${schedule.citation?.excerpt ?? ""}`)) return "conditional";
   if (/subcontract/i.test(schedule.name) && /if (?:the tenderer )?(?:subcontracts|proposes subcontractors|uses subcontractors)|if applicable/i.test(`${schedule.name} ${schedule.description ?? ""} ${schedule.citation?.excerpt ?? ""}`)) {
     return "conditional";
   }
@@ -381,7 +390,7 @@ function actionForCompliance(
   if (status === "Met per profile: attach evidence") {
     return `Attach the evidence for ${requirement}.`;
   }
-  if (/certificate|public liability|workers compensation|professional indemnity|motor vehicle/i.test(requirement)) {
+  if (/public liability|workers compensation|professional indemnity|motor vehicle|contract works|insurance/i.test(requirement)) {
     return `Attach the current certificate of currency for ${requirement}.`;
   }
   if (item.kind === "site_attendance" || item.kind === "attendance_evidence" || /attendance|site briefing|site inspection/i.test(requirement)) {
@@ -398,9 +407,9 @@ function actionForCompliance(
   if (item.findingClass === "post_award") return `Diary ${requirement} as a post-award obligation and assign it before commencement.`;
   if (item.findingClass === "pre_award") return `Prepare ${requirement} for the pre-award check.`;
   if (status === "optional") return `Include ${requirement} only if the tenderer chooses to offer it.`;
-  if (status === "conditional") return `Complete ${requirement} only if the stated condition applies.`;
+  if (status === "conditional") return prefixedAction("Complete", requirement, "only if the stated condition applies.");
   if (/complete the .+ field/i.test(item.detail)) return item.detail;
-  return `Complete ${requirement} and lodge it with the tender.`;
+  return prefixedAction("Complete", requirement, "and lodge it with the tender.");
 }
 
 function actionForSchedule(schedule: ScheduleItem, requirement: string, status: RegisterStatus): string {
@@ -409,8 +418,15 @@ function actionForSchedule(schedule: ScheduleItem, requirement: string, status: 
     return `Complete ${requirement}, including ${fields.join(", ")}, and lodge it with the tender.`;
   }
   if (status === "optional") return `Include ${requirement} only if the tenderer chooses to offer it.`;
-  if (status === "conditional") return `Complete ${requirement} only if the stated condition applies.`;
-  return `Complete ${requirement} and lodge it with the tender by the closing time.`;
+  if (status === "conditional") return prefixedAction("Complete", requirement, "only if the stated condition applies.");
+  return prefixedAction("Complete", requirement, "and lodge it with the tender by the closing time.");
+}
+
+function prefixedAction(verb: string, requirement: string, tail: string): string {
+  if (/^(complete|submit|acknowledge|lodge|attach|provide|return|confirm|obtain|prepare|diary|price|attend|enter|include|completed)\b/i.test(requirement.trim())) {
+    return `${requirement} ${tail}`.trim();
+  }
+  return `${verb} ${requirement} ${tail}`.trim();
 }
 
 function actionForRisk(report: AnalysisReport, flag: RedFlag): string {
@@ -440,13 +456,17 @@ function dueForCompliance(
   schedule: ScheduleItem | undefined,
   status: RegisterStatus,
 ): string {
-  if (status === "optional" || status === "conditional") return optionalDue(report);
+  if (status === "optional" || status === "conditional" || status === "n/a") return optionalDue(report);
+  if (/questions|clarification/i.test(item.requirement)) {
+    const questions = report.dates.find((date) => date.id === "questions");
+    if (questions && !datePassed(questions.value, report)) return dateDue(questions);
+  }
   if (item.kind === "site_attendance" || /briefing|site visit/i.test(item.requirement)) {
     const briefing = report.dates.find((date) => date.id === "briefing");
     if (briefing && !datePassed(briefing.value, report)) return dateDue(briefing);
   }
-  if (/portal|registration|encrypt|key/i.test(`${item.requirement} ${item.detail}`)) return earlierCutoffDue(report);
-  if (item.findingClass === "missing_information" || /geotech|drawing|quote|report/i.test(item.requirement)) return pricingDue(report);
+  if (/portal|registration|encrypt|encryption|key registration/i.test(`${item.requirement} ${item.detail}`)) return preCloseCutoffDue(report);
+  if (item.findingClass === "missing_information" || /geotech|drawing|quote|pricing document|report/i.test(item.requirement)) return pricingDue(report);
   if (item.findingClass === "pre_award") return workedBackDue(report, 1);
   if (schedule?.requiredStatus === "required") return closingDue(report);
   return workedBackDue(report, 1);
@@ -473,6 +493,10 @@ function workedBackDue(report: AnalysisReport, daysBefore: number): string {
 
 function optionalDue(report: AnalysisReport): string {
   return `Optional — no pre-close target. Closing remains ${closingDue(report)}.`;
+}
+
+function preCloseCutoffDue(report: AnalysisReport): string {
+  return pricingDue(report);
 }
 
 function earlierCutoffDue(report: AnalysisReport): string {
@@ -554,11 +578,25 @@ function matchingSchedule(schedules: ScheduleItem[], requirement: string): Sched
   return schedules.find((item) => sameRequirement(item.name, requirement));
 }
 
+function documentKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\bschedule\s+[a-z0-9]+\b/g, " ")
+    .replace(/\b(?:signed|completed|submit|submitted|the|and|returnable|mandatory)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function sameRequirement(left: string, right: string): boolean {
-  const a = left.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const b = right.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const a = documentKey(left);
+  const b = documentKey(right);
   if (!a || !b) return false;
-  return a === b || a.includes(b) || b.includes(a);
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  const leftTokens = new Set(a.split(" ").filter((token) => token.length > 3));
+  const rightTokens = b.split(" ").filter((token) => token.length > 3);
+  const overlap = rightTokens.filter((token) => leftTokens.has(token)).length;
+  return overlap >= 2 && overlap >= Math.min(leftTokens.size, rightTokens.length);
 }
 
 function sourceLabel(citation: Citation | null | undefined): string {
@@ -572,4 +610,10 @@ function joinSources(...values: string[]): string {
 
 function evidenceCell(row: ActionRegisterRow): string {
   return `“${row.evidenceQuote}” ${row.document} p.${row.page || "?"} ${row.clause}`.trim();
+}
+
+function closingLine(close: AnalysisReport["dates"][number]): string {
+  const zone = close.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
+  if (!zone || new RegExp(`\\b${zone}\\b`, "i").test(close.value)) return sanitiseText(close.value);
+  return sanitiseText(`${close.value} ${zone}`);
 }

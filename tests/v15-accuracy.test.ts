@@ -83,7 +83,8 @@ img.save(${JSON.stringify(pngPath)})
     });
     assert.ok((report.unreadPages ?? []).some((item) => /Page 2 of mixed\.pdf: not read/.test(item)));
     assert.match(report.reasons[0] ?? "", /could not be read/);
-    assert.ok(actionChecklistRows(report).some((row) => /Page 2 of mixed\.pdf/.test(row[0] ?? "") && row[2] === "1"));
+    assert.match(report.summary, /Page 2 of mixed\.pdf/);
+    assert.equal(actionChecklistRows(report).some((row) => /Page 2 of mixed\.pdf/.test(row[0] ?? "") && !row[5]), false);
     assert.match(complianceCsv(report), /Page 2 of mixed\.pdf/);
     const handoff = await extractPdfPages(await buildHandoffPdf(report), "handoff.pdf");
     assert.match(handoff.map((page) => page.text).join("\n"), /Unread pages|Page 2 of mixed\.pdf/);

@@ -28,7 +28,7 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
       item.citation?.clause ?? "",
       item.citation?.fileName ?? report.fileName,
       item.citation?.page ? String(item.citation.page) : "",
-      item.requiredStatus === "optional" ? "optional" : item.requiredStatus === "conditional" || !item.required ? "conditional" : "required",
+      item.description?.startsWith("N/A") ? "n/a" : item.requiredStatus === "optional" ? "optional" : item.requiredStatus === "conditional" || !item.required ? "conditional" : "required",
       item.citation?.excerpt ?? "",
       item.id,
       label,

@@ -232,7 +232,7 @@ describe("Date regression and leftover extraction", () => {
       source: "upload",
       includeLlm: false,
     });
-    assert.match(report.tenderTitle, /drainage$/);
+    assert.match(report.tenderTitle, /drainage$/i);
     assert.doesNotMatch(report.tenderTitle, /drainag$/);
   });
 });

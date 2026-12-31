@@ -57,44 +57,45 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   const scheduleLines = [scheduleHeader, ...scheduleRows].map((row) => row.map(csvCell).join(","));
   const extra: string[] = [];
   if ((report.unreadPages ?? []).length) {
-    extra.push("", "Unread pages");
-    (report.unreadPages ?? []).forEach((item) => extra.push(csvCell(item)));
+    extra.push(csvLine(["Unread pages", "", "", "", "", "", "", "", "", "", ""], header.length));
+    (report.unreadPages ?? []).forEach((item) => extra.push(csvLine([item], header.length)));
   }
   if (report.incompletePack || report.missingDocuments) {
-    extra.push("", "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS");
+    extra.push(csvLine(["INCOMPLETE PACK — VERIFY MISSING DOCUMENTS"], header.length));
     if (report.missingDocuments) {
-      extra.push(report.missingDocuments.detail);
-      report.missingDocuments.references.forEach((reference) => extra.push(csvCell(reference)));
+      extra.push(csvLine([report.missingDocuments.detail], header.length));
+      report.missingDocuments.references.forEach((reference) => extra.push(csvLine([reference], header.length)));
     }
   }
   if (report.hardBlockers?.length) {
     const missingHard = report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing");
-    extra.push(
-      "",
-      missingHard.length && missingHard.every((item) => isBaselineCoverGap(item))
-        ? "Commercial / statutory NO-GO"
-        : "Hard submission blockers",
-    );
-    report.hardBlockers.forEach((blocker) => extra.push(csvCell(blocker)));
+    extra.push(csvLine([missingHard.length && missingHard.every((item) => isBaselineCoverGap(item)) ? "Commercial / statutory NO-GO" : "Hard submission blockers"], header.length));
+    report.hardBlockers.forEach((blocker) => extra.push(csvLine([blocker], header.length)));
   }
   const closing = report.dates.find((item) => item.id === "closing");
   if (closing) {
-    extra.push("", "Controlling closing date", `${dateCardLabel(closing)}`);
-    if (closing.citation) extra.push(formatCitation(closing.citation, multiFile));
+    extra.push(csvLine(["Controlling closing date", dateCardLabel(closing)], header.length));
+    if (closing.citation) extra.push(csvLine([formatCitation(closing.citation, multiFile)], header.length));
     const superseded = supersededExportLabel(closing);
-    if (superseded) extra.push(superseded);
-    if (closing.verificationWarning) extra.push(closing.verificationWarning);
+    if (superseded) extra.push(csvLine([superseded], header.length));
+    if (closing.verificationWarning) extra.push(csvLine([closing.verificationWarning], header.length));
   }
-  const body = [...lines, "", "Returnable schedules", ...scheduleLines, ...extra].join("\r\n");
+  const schedulePadded = scheduleLines.map((line, index) => index === 0 ? csvLine(scheduleHeader, header.length) : csvLine(scheduleRows[index - 1] ?? [], header.length));
+  const body = [...lines, csvLine(["Returnable schedules"], header.length), ...schedulePadded, ...extra].join("\r\n");
   if (note) {
-    return [`"${note}"`, body].join("\r\n");
+    return [csvLine([note], header.length), body].join("\r\n");
   }
   return body;
 }
 
+function csvLine(values: string[], width: number): string {
+  const cells = [...values];
+  while (cells.length < width) cells.push("");
+  return cells.slice(0, width).map(csvCell).join(",");
+}
+
 function csvCell(value: string): string {
-  const flattened = value.replace(/\r\n|\n|\r/g, " ");
-  const safe = /^[=+\-@]/.test(flattened) ? `'${flattened}` : flattened;
+  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
