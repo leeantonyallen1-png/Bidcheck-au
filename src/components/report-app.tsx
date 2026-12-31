@@ -883,7 +883,7 @@ export function ReportApp({
                       <strong>{item.name}</strong>
                       {(() => {
                         const row = buildActionRegister(report).find((entry) => entry.id === item.id || entry.requirement.toLowerCase().includes(item.name.toLowerCase()));
-                        return row ? ` · ${row.status}` : item.description?.startsWith("N/A") ? " · N/A" : item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required";
+                        return row ? ` · ${row.status}` : item.description?.startsWith("N/A") ? " · N/A" : item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? ` · ${item.description ?? "conditional"}` : " · required";
                       })()}
                       {item.custom ? " · custom" : ""}
                       {item.suggestedOwner ? ` · suggested owner ${item.suggestedOwner}` : ""}

@@ -10,6 +10,7 @@ import { extractPdfPages, PdfExtractError, usableTextLength } from "./pdf-extrac
 import { ocrUnreadPages, pageHasUsableText } from "./ocr";
 import { buildSamplePdf } from "./sample-pdf";
 import { SAMPLE_FILE_NAME } from "./sample-rft";
+import { finaliseAnalysis } from "./register-final";
 import { buildReport } from "./score";
 import type { AnalysisReport, CompanyProfile, PageText, PiLevel, TriState } from "./types";
 import { DEFAULT_PROFILE } from "./types";
@@ -223,7 +224,7 @@ export async function analysePdfPack(options: {
       estimatedCostUsd: Number(((structuredUsage?.estimatedCostUsd ?? 0) + (notesUsage?.estimatedCostUsd ?? 0)).toFixed(6)),
     });
   }
-  return report;
+  return finaliseAnalysis(report, pages);
 }
 
 function fallbackBriefing(report: AnalysisReport): NonNullable<AnalysisReport["briefing"]> {
