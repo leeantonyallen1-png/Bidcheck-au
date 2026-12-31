@@ -1,7 +1,6 @@
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
 import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
 import {
-  INCOMPLETE_PACK_LABEL,
   type AnalysisReport,
   type CompanyProfile,
   type ComplianceItem,
@@ -102,6 +101,7 @@ function item(
 function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): ComplianceItem[] {
   const req = parsed.requirements;
   const items: ComplianceItem[] = [];
+  const aiCanonical = Boolean(parsed.aiCanonical);
 
   if (req.abn) {
     const entered = (profile.abn ?? "").replace(/\s+/g, "");
@@ -555,7 +555,41 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
-  return items;
+  if (!aiCanonical) return items;
+  return reconcileLegacyRows(items, parsed);
+}
+
+function reconcileLegacyRows(items: ComplianceItem[], parsed: ParsedTender): ComplianceItem[] {
+  const findings = [
+    ...(parsed.obligations ?? []).map((item) => `${item.requirement} ${item.detail} ${item.citation.excerpt}`),
+    ...parsed.redFlags.map((item) => `${item.title} ${item.detail} ${item.citation?.excerpt ?? ""}`),
+  ].join("\n");
+  const kept: ComplianceItem[] = [];
+  for (const row of items) {
+    if (row.category !== "Insurance" && row.category !== "Licence") {
+      kept.push(row);
+      continue;
+    }
+    const citationText = `${row.citation?.excerpt ?? ""} ${row.requirement}`;
+    const carriedByOtherParty = /held by the principal|principal(?:'s| is to| shall) (?:arrange|provide|carry)|head contractor(?:'s| is to| shall) (?:arrange|provide|carry)/i.test(citationText);
+    const mentioned = obligationMentioned(row, findings) || obligationMentioned(row, citationText);
+    if (carriedByOtherParty || !mentioned) {
+      parsed.secondaryChecks = [
+        ...(parsed.secondaryChecks ?? []),
+        { id: `secondary-${row.id}`, requirement: row.requirement, detail: row.detail, citation: row.citation },
+      ];
+      continue;
+    }
+    kept.push(row);
+  }
+  return kept;
+}
+
+function obligationMentioned(row: ComplianceItem, haystack: string): boolean {
+  const key = row.requirement.replace(/\$.*$/, "").replace(/\(.*?\)/g, "").trim();
+  if (!key) return false;
+  const tokens = key.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token.length > 3);
+  return tokens.some((token) => haystack.toLowerCase().includes(token));
 }
 
 function assessmentDate(profile: CompanyProfile): Date {
@@ -577,7 +611,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
       match.citation = obligation.citation ?? match.citation;
       continue;
     }
-    const evaluated = profile ? evaluateObligation(obligation.requirement, obligation.detail, profile) : { status: "check" as const, detail: obligation.detail, selfReported: false };
+    const evaluated = profile ? evaluateObligation(obligation, profile) : { status: "check" as const, detail: obligation.detail, selfReported: false };
     next.push({
       id: `ob-${obligation.id}`,
       requirement: obligation.requirement,
@@ -587,6 +621,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
       detail: evaluated.detail,
       citation: obligation.citation,
       selfReported: evaluated.selfReported,
+      profileCheck: obligation.profileCheck ?? "document",
     });
   }
   return next;
@@ -596,14 +631,14 @@ export function withMissingInformation(items: ComplianceItem[], missing: Missing
   if (!missing) return items;
   const rows = (missing.items?.length
     ? missing.items
-    : missing.references.map((text) => ({ text, citation: missing.citation ?? null }))
+    : missing.references.map((text) => ({ text, citation: missing.citation ?? null, name: text, explanation: `${text} was referenced but not supplied.` }))
   ).map((entry, index) => ({
     id: index === 0 ? "missing-docs" : `missing-docs-${index + 1}`,
-    requirement: entry.text,
+    requirement: entry.name ?? entry.text,
     category: "Missing Information",
     findingClass: "missing_information" as const,
     status: "check" as const,
-    detail: `${entry.text} was referenced but not supplied. This is not a pass.`,
+    detail: entry.explanation ?? `${entry.name ?? entry.text} was referenced but not supplied.`,
     citation: entry.citation,
   }));
   return [...rows, ...items];
@@ -745,28 +780,26 @@ function scoreTender(
     reasons.unshift(...hardBlockers.slice(0, 3));
   }
 
+  if (missingDocuments) {
+    reasons.unshift(
+      `${missingDocuments.references.length} referenced document${missingDocuments.references.length === 1 ? "" : "s"} ${missingDocuments.references.length === 1 ? "is" : "are"} missing from the uploaded pack. See Missing Information.`,
+    );
+  }
+
   if (hardBlockerOverride) {
     reasons.unshift(
       isBaselineOnlyOverride({ compliance, hardBlockerOverride })
         ? BASELINE_OVERRIDE_SUMMARY
-        : `NO-GO: a mandatory submission requirement cannot be met. ${hardBlockers[0] ?? ""}`.trim(),
+        : `A mandatory submission requirement cannot be met. ${hardBlockers[0] ?? ""}`.trim(),
     );
   } else if (commercialNoGo) {
-    reasons.unshift(`NO-GO: named high-severity commercial risks need a commercial review decision: ${highRisks.map((flag) => flag.title).join(", ")}.`);
+    reasons.unshift(`Named high-severity commercial risks need a commercial review decision: ${summariseRisks(highRisks)}.`);
   } else if (verdict === "GO") {
     reasons.unshift("No hard eligibility blocker was found against the company profile you entered.");
-  } else if (highRisks.length) {
-    reasons.unshift(`CONDITIONAL: commercial review is required for ${highRisks.map((flag) => flag.title).join(", ")}.`);
-  } else if (missingDocuments) {
-    reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);
-  } else {
+  } else if (highRisks.length && !missingDocuments) {
+    reasons.unshift(`Commercial review is required for ${summariseRisks(highRisks)}.`);
+  } else if (!missingDocuments) {
     reasons.unshift("The opportunity is bid-able if the open compliance checks and commercial flags are closed before lodgement.");
-  }
-
-  if (missingDocuments && !hardBlockerOverride) {
-    reasons.push(
-      `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,
-    );
   }
 
   return {
@@ -832,18 +865,32 @@ function workersCompCurrent(profile: CompanyProfile): boolean {
   return expiry.getTime() >= assessmentDate(profile).getTime();
 }
 
-function evaluateObligation(requirement: string, detail: string, profile: CompanyProfile): { status: ComplianceItem["status"]; detail: string; selfReported: boolean } {
-  const text = `${requirement} ${detail}`;
-  if (/workers.?compensation/i.test(text) && workersCompCurrent(profile)) {
+function evaluateObligation(
+  obligation: { requirement: string; detail: string; profileCheck?: ComplianceItem["profileCheck"] },
+  profile: CompanyProfile,
+): { status: ComplianceItem["status"]; detail: string; selfReported: boolean } {
+  const text = `${obligation.requirement} ${obligation.detail}`;
+  const documentTask = obligation.profileCheck === "document" || /\b(?:complete|sign|submit|attach|lodge|prepare|provide a copy)\b/i.test(text);
+  if (documentTask && obligation.profileCheck !== "public_liability" && obligation.profileCheck !== "workers_compensation" && obligation.profileCheck !== "electrical_licence") {
+    return { status: "check", detail: obligation.detail, selfReported: false };
+  }
+  if (obligation.profileCheck === "workers_compensation" && workersCompCurrent(profile) && !documentTask) {
     return { status: "pass", detail: "PASS (self-reported): current Workers Compensation is marked on the profile. Attach the certificate as a separate lodgement task.", selfReported: true };
   }
-  if (/public liability/i.test(text) && profileLiabilityMillions(profile) >= 20) {
-    return { status: "pass", detail: "PASS (self-reported): Public Liability on the profile meets a $20 million baseline. Attach the certificate as a separate lodgement task.", selfReported: true };
+  const threshold = Number(text.match(/\$?\s*(\d+(?:\.\d+)?)\s*(?:million|m)\b/i)?.[1] ?? "");
+  if (obligation.profileCheck === "public_liability" && Number.isFinite(threshold) && profileLiabilityMillions(profile) >= threshold && !documentTask) {
+    return { status: "pass", detail: `PASS (self-reported): Public Liability on the profile meets the $${threshold} million tender threshold. Attach the certificate as a separate lodgement task.`, selfReported: true };
   }
-  if (/electrical/i.test(text) && (profile.electricalLicence || profile.tradeType === "electrical")) {
+  if (obligation.profileCheck === "electrical_licence" && profile.electricalLicence && !documentTask) {
     return { status: "pass", detail: "PASS (self-reported): electrical licence is marked on the profile. Attach the licence as a separate lodgement task.", selfReported: true };
   }
-  return { status: "check", detail, selfReported: false };
+  return { status: "check", detail: obligation.detail, selfReported: false };
+}
+
+function summariseRisks(flags: Array<{ title: string }>): string {
+  const top = flags.slice(0, 3).map((flag) => flag.title);
+  const rest = flags.length - top.length;
+  return rest > 0 ? `${top.join(", ")} and ${rest} more` : top.join(", ");
 }
 
 function tokenOverlap(a: string, b: string): number {

@@ -73,11 +73,22 @@ export type Citation = {
   fileName?: string | null;
 };
 
+export type ProfileCheck =
+  | "public_liability"
+  | "workers_compensation"
+  | "professional_indemnity"
+  | "electrical_licence"
+  | "plumbing_licence"
+  | "builder_registration"
+  | "document";
+
 export type DateItem = {
   id: string;
   label: string;
   value: string;
   timezone: string | null;
+  date?: string | null;
+  time?: string | null;
   mandatory: boolean;
   citation: Citation | null;
   calendarNote?: string | null;
@@ -97,6 +108,7 @@ export type ComplianceItem = {
   detail: string;
   citation: Citation | null;
   selfReported?: boolean;
+  profileCheck?: ProfileCheck;
 };
 
 export type ScheduleItem = {
@@ -130,7 +142,7 @@ export type MissingDocumentWarning = {
   detail: string;
   references: string[];
   citation?: Citation | null;
-  items?: Array<{ text: string; citation: Citation | null }>;
+  items?: Array<{ text: string; citation: Citation | null; name?: string; explanation?: string }>;
 };
 
 export type EvaluationCriterion = {
@@ -189,6 +201,8 @@ export type AnalysisReport = {
   headContractPrincipal?: string | null;
   secondaryChecks?: Array<{ id: string; requirement: string; detail: string; citation: Citation | null }>;
   analysisLabel?: string;
+  previewNote?: string | null;
+  paidAnalysisNote?: string | null;
   disclaimer: string;
 };
 

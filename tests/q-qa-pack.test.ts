@@ -159,7 +159,7 @@ describe("Q QA multi-file pack", () => {
     const sample = await analyseSample();
     assert.equal(sample.principal, "City of Wattlebank");
     assert.equal(sample.verdict, "CONDITIONAL");
-    assert.equal(sample.score, 55);
+    assert.equal(sample.score, 54);
     assert.match(sample.dates.find((item) => item.id === "briefing")?.value ?? "", /Thursday 18 February 2027/);
 
     const under = await analyseSample({

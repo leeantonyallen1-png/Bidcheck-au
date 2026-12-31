@@ -7,7 +7,6 @@ import { parseTender } from "./parser";
 import { extractPdfPages, PdfExtractError } from "./pdf-extract";
 import { buildSamplePdf } from "./sample-pdf";
 import { SAMPLE_FILE_NAME } from "./sample-rft";
-import { summaryCounts } from "./report-facts";
 import { buildReport } from "./score";
 import type { AnalysisReport, CompanyProfile, PageText, PiLevel, TriState } from "./types";
 import { DEFAULT_PROFILE } from "./types";
@@ -136,6 +135,8 @@ export async function analysePdfPack(options: {
   } else if (options.includeLlm === true) {
     report.analysisMode = "ai";
     report.analysisLabel = "AI extraction, quotes verified";
+    report.paidAnalysisNote = "The free preview was a preliminary parser signal. This paid analysis verifies every item against the uploaded documents.";
+    report.reasons = [report.paidAnalysisNote, ...report.reasons];
   }
   const structuredUsage = takeStructuredUsage();
   const notesUsage = takeLastLlmUsage();
@@ -153,16 +154,26 @@ export async function analysePdfPack(options: {
 
 export function toPreviewReport(report: AnalysisReport): AnalysisReport {
   const closing = report.dates.find((item) => item.id === "closing") ?? null;
-  const counts = summaryCounts(report);
+  const addenda = (report.fileNames ?? []).filter((name) => /addendum/i.test(name)).length;
+  const topics = [
+    report.dates.length ? "dates" : null,
+    report.compliance.length ? "compliance topics" : null,
+    report.redFlags.length ? "commercial topics" : null,
+  ].filter(Boolean);
   return {
     ...report,
     preview: true,
     analysisMode: "parser",
-    analysisLabel: "Provisional parser preview",
+    analysisLabel: "Preliminary parser preview",
     engine: "deterministic",
-    reasons: report.reasons.slice(0, 2),
-    blockers: report.blockers.slice(0, 2),
-    hardBlockers: report.hardBlockers.slice(0, 3),
+    verdict: "CONDITIONAL",
+    hardBlockerOverride: false,
+    reasons: [
+      "Preliminary signal only. The paid analysis verifies every item against the uploaded documents.",
+      `${report.pageCount} document page${report.pageCount === 1 ? "" : "s"} read. ${addenda} addendum file${addenda === 1 ? "" : "s"} detected. Topics found: ${topics.join(", ") || "none yet"}.`,
+    ],
+    blockers: [],
+    hardBlockers: [],
     dates: closing ? [{ ...closing, citation: null }] : [],
     compliance: [],
     schedules: [],
@@ -170,8 +181,11 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     briefing: null,
     missingDocuments: report.missingDocuments,
     incompletePack: Boolean(report.incompletePack || report.missingDocuments),
-    ...counts,
-    summary: `${report.principal} — ${report.tenderTitle}. ${report.verdict} at ${report.score}/100.`,
+    highRedFlagCount: 0,
+    redFlagCount: 0,
+    returnableScheduleCount: 0,
+    previewNote: "This unpaid preview is a preliminary parser signal. It does not show a definitive verdict, closed status, or exact red-flag and returnable counts. The paid analysis verifies every item.",
+    summary: `${report.principal} — ${report.tenderTitle}. Preliminary signal only. The paid analysis verifies every item.`,
   };
 }
 
@@ -287,7 +301,11 @@ function applyUnknownBooleans(profile: Partial<CompanyProfile>): void {
 
 function correctClosingSummary(summary: string, dates: Array<{ id: string; value: string }>): string {
   const closing = dates.find((item) => item.id === "closing")?.value ?? "";
-  if (!/\d{1,2}\s+\w+\s+20\d{2}/.test(closing)) return summary;
+  if (!/\d{1,2}\s+\w+\s+20\d{2}|20\d{2}-\d{2}-\d{2}/.test(closing)) return summary;
+  const time = closing.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i)?.[0];
+  if (time && !summary.toLowerCase().includes(time.toLowerCase().replace(/\s+/g, " ")) && /clos/i.test(summary)) {
+    return `${summary.trim()} The controlling closing is ${closing}.`.trim();
+  }
   if (!/revised closing|closing date.{0,48}not (?:stated|specified|extracted|clear)/i.test(summary)) return summary;
   return `${summary.replace(/[^.?!]*(?:revised closing|closing date)[^.?!]*not (?:stated|specified|extracted|clear)[^.?!]*[.?!]/gi, "").trim()} The controlling closing is ${closing}.`.trim();
 }

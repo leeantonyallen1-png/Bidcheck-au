@@ -49,7 +49,7 @@ describe("Profile precedence", () => {
     assert.equal(resolved.profile.workersComp, true);
     const report = await analyseSample(resolved.profile);
     assert.equal(report.verdict, "CONDITIONAL");
-    assert.equal(report.score, 55);
+    assert.equal(report.score, 54);
   });
 
   it("keeps a signed-in session override ahead of account hydration", async () => {
@@ -79,7 +79,7 @@ describe("Profile precedence", () => {
     });
     assert.equal(resolved.source, "account");
     const report = await analyseSample(resolved.profile);
-    assert.equal(report.score, 55);
+    assert.equal(report.score, 54);
     assert.equal(report.verdict, "CONDITIONAL");
   });
 });

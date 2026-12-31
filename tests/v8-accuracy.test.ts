@@ -130,7 +130,7 @@ describe("v8 paid-path accuracy", () => {
       includeLlm: true,
     });
     assert.equal(report.verdict, "CONDITIONAL");
-    assert.match(report.reasons[0] ?? "", /CONDITIONAL: commercial review is required/);
+    assert.match(report.reasons.join("\n"), /Commercial review is required/);
     assert.equal(report.redFlags.every((flag) => flag.severity === "high"), true);
     assert.ok(report.redFlags[0]?.title.length);
   });
