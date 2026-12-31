@@ -427,6 +427,7 @@ function alignInsuranceRiskAdvice(
 ): AnalysisReport["redFlags"] {
   return flags.map((flag) => {
     const text = `${flag.title} ${flag.detail}`;
+    if (!/public liability|professional indemnity|workers compensation|certificate of currency|insurance premium/i.test(flag.title)) return flag;
     if (!/public liability|insurance|premium|cover/i.test(text)) return flag;
     if (/exclusion|indemnity scope|limitation of liability/i.test(text) && !/increase|premium/i.test(text)) return flag;
     const meets = compliance.some((item) => item.coverageComparison === "meets" || /Profile says current|Profile meets/i.test(item.detail));

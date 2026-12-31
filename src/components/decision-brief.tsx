@@ -1,6 +1,7 @@
 "use client";
 
 import { buildDecisionBrief } from "@/lib/decision-brief";
+import { buildActionRegister } from "@/lib/handoff-register";
 import { plainDecisionReason } from "@/lib/report-facts";
 import type { AnalysisReport, Citation } from "@/lib/types";
 
@@ -12,6 +13,7 @@ export function DecisionBriefPanel({
   onJump?: (citation: Citation) => void;
 }) {
   const brief = buildDecisionBrief(report);
+  const register = buildActionRegister(report);
   return (
     <section className="decision-brief" id="decision">
       <h2>Decision-ready result</h2>
@@ -20,7 +22,7 @@ export function DecisionBriefPanel({
       </p>
       <p className="muted">Verify every citation against the original document. This is not a guarantee of compliance or tender success.</p>
       <BriefSection title="Recommendation reasons" items={brief.reasons} onJump={onJump} />
-      <BriefSection title="Mandatory Submission Requirements" items={brief.mandatory} onJump={onJump} />
+      <BriefSection title="Mandatory Submission Requirements" items={brief.mandatory.map((item) => ({ ...item, status: register.find((row) => row.id === item.id)?.status ?? item.status }))} onJump={onJump} />
       <BriefSection title="Pre-Award Conditions" items={brief.preAward} onJump={onJump} />
       <BriefSection title="Post-award / pre-commencement" items={brief.postAward} onJump={onJump} empty="No post-award conditions were extracted." />
       <BriefSection title="Missing Information" items={brief.missing} onJump={onJump} empty="No missing document was detected. Still check the buyer portal." />

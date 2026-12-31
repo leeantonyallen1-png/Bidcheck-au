@@ -14,18 +14,23 @@ import {
   HardHat,
   Sparkles,
 } from "lucide-react";
+import { ActionRegisterPanel } from "@/components/action-register";
 import { DecisionBriefPanel } from "@/components/decision-brief";
 import { downloadCsv } from "@/lib/csv";
 import {
   actionChecklistRows,
+  actionRegisterRows,
   buildHandoffPdf,
   commercialRiskRows,
   downloadBytes,
   downloadText,
   matrixXlsx,
   prioritisedMatrixRows,
+  registerEmailText,
+  registerXlsx,
   rowsToCsv,
 } from "@/lib/handoff-exports";
+import { buildActionRegister } from "@/lib/handoff-register";
 import { downloadExecutivePdf } from "@/lib/executive-pdf";
 import { downloadTenderIcs } from "@/lib/ics";
 import {
@@ -87,6 +92,7 @@ import {
 } from "@/lib/types";
 
 const JUMPS = [
+  { id: "register", label: "Register" },
   { id: "summary", label: "Summary" },
   { id: "dates", label: "Dates" },
   { id: "compliance", label: "Compliance" },
@@ -304,6 +310,12 @@ export function ReportApp({
     setCopied("Bid meeting summary copied.");
   }
 
+  async function copyRegister() {
+    if (!report || report.preview || !sampleSettled) return;
+    await navigator.clipboard.writeText(registerEmailText(report));
+    setCopied("Action register copied. Paste it into Outlook or Teams.");
+  }
+
   async function exportPdf() {
     if (!report || report.preview || !sampleSettled) return;
     setExporting(true);
@@ -361,7 +373,16 @@ export function ReportApp({
         </Link>
         {locked ? null : (
           <div className="action-group">
-            <button className="btn btn-primary" type="button" onClick={() => void exportPdf()} disabled={exporting || !sampleSettled}>
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadBytes(registerXlsx(report), exportFileName(report, "action-register.xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+            >
+              <Download size={16} strokeWidth={1.75} />
+              Action register XLSX
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => void exportPdf()} disabled={exporting || !sampleSettled}>
               <Download size={16} strokeWidth={1.75} />
               {exporting ? "Preparing PDF…" : "Download Executive Brief (.pdf)"}
             </button>
@@ -410,7 +431,15 @@ export function ReportApp({
                 void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, exportFileName(report, "handoff.pdf"), "application/pdf"));
               }}
             >
-              Handoff PDF
+              Register PDF
+            </button>
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={!sampleSettled}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(actionRegisterRows(report)), exportFileName(report, "action-register.csv"), "text/csv")}
+            >
+              Action register CSV
             </button>
             <button
               className="btn btn-line"
@@ -421,6 +450,10 @@ export function ReportApp({
             >
               <CalendarPlus size={16} strokeWidth={1.75} />
               Export Calendar (.ics)
+            </button>
+            <button className="btn btn-secondary" type="button" onClick={() => void copyRegister()} disabled={!sampleSettled}>
+              <Copy size={16} strokeWidth={1.75} />
+              Copy as email
             </button>
             <button className="btn btn-secondary" type="button" onClick={() => void copySummary()} disabled={!sampleSettled}>
               <Copy size={16} strokeWidth={1.75} />
@@ -442,6 +475,60 @@ export function ReportApp({
           {FICTIONAL_SAMPLE_LABEL}
         </div>
       ) : null}
+
+      <section className="report-hero" id="summary">
+        {report.preview ? null : <ScoreArc score={report.score} verdict={report.verdict} />}
+        <div>
+          {report.preview ? null : (
+          <span className={`badge ${report.verdict}`}>
+            {report.verdict}
+          </span>
+          )}
+          {sampleLanding ? (
+            <>
+              <h1 style={{ margin: "8px 0" }}>Free sample WA council RFT report</h1>
+              <h2 className="report-tender-title">{report.tenderTitle}</h2>
+              <p className="profile-source-pill">
+                {profileSourceLabel(activeProfileSource)}
+                {activeProfileSummary ? ` · ${profileSummaryLine(activeProfileSummary)}` : ""}
+              </p>
+              {activeProfileSource === "session" ? (
+                <p className="profile-override-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const account = readBrowserProfileState().accountProfile;
+                      if (!account) return;
+                      applyAccountProfile(account);
+                      window.location.reload();
+                    }}
+                  >
+                    Reset to saved account profile
+                  </button>
+                </p>
+              ) : null}
+            </>
+          ) : null}
+          {sampleLanding ? null : (
+            <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
+          )}
+          <p className="meta-row">
+            <span>{report.principal}</span>
+            {report.reference ? <span>{report.reference}</span> : null}
+            <span className="file-name">{report.fileName}</span>
+            <span className="nums">
+              {report.pageCount} {report.pageCount === 1 ? "page" : "pages"}
+            </span>
+            <span>{report.analysisLabel ?? (report.analysisMode === "ai" ? "AI extraction, quotes verified" : "AU/WA procurement parser")}</span>
+          </p>
+          <p>{report.summary}</p>
+          {report.paidAnalysisNote ? <p className="muted">{report.paidAnalysisNote}</p> : null}
+        </div>
+      </section>
+
+      {locked ? null : (
+        <ActionRegisterPanel report={report} onCopy={() => void copyRegister()} />
+      )}
 
       {locked ? null : <DecisionBriefPanel report={report} />}
 
@@ -513,56 +600,6 @@ export function ReportApp({
           </ul>
         </section>
       ) : null}
-
-      <section className="report-hero" id="summary">
-        {report.preview ? null : <ScoreArc score={report.score} verdict={report.verdict} />}
-        <div>
-          {report.preview ? null : (
-          <span className={`badge ${report.verdict}`}>
-            {report.verdict}
-          </span>
-          )}
-          {sampleLanding ? (
-            <>
-              <h1 style={{ margin: "8px 0" }}>Free sample WA council RFT report</h1>
-              <h2 className="report-tender-title">{report.tenderTitle}</h2>
-              <p className="profile-source-pill">
-                {profileSourceLabel(activeProfileSource)}
-                {activeProfileSummary ? ` · ${profileSummaryLine(activeProfileSummary)}` : ""}
-              </p>
-              {activeProfileSource === "session" ? (
-                <p className="profile-override-actions">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const account = readBrowserProfileState().accountProfile;
-                      if (!account) return;
-                      applyAccountProfile(account);
-                      window.location.reload();
-                    }}
-                  >
-                    Reset to saved account profile
-                  </button>
-                </p>
-              ) : null}
-            </>
-          ) : null}
-          {sampleLanding ? null : (
-            <h1 style={{ margin: "8px 0" }}>{report.tenderTitle}</h1>
-          )}
-          <p className="meta-row">
-            <span>{report.principal}</span>
-            {report.reference ? <span>{report.reference}</span> : null}
-            <span className="file-name">{report.fileName}</span>
-            <span className="nums">
-              {report.pageCount} {report.pageCount === 1 ? "page" : "pages"}
-            </span>
-            <span>{report.analysisLabel ?? (report.analysisMode === "ai" ? "AI extraction, quotes verified" : "AU/WA procurement parser")}</span>
-          </p>
-          <p>{report.summary}</p>
-          {report.paidAnalysisNote ? <p className="muted">{report.paidAnalysisNote}</p> : null}
-        </div>
-      </section>
 
       <section className="kpi-grid">
         <article className="fact">
@@ -786,14 +823,17 @@ export function ReportApp({
                       </span>
                     </td>
                     <td data-label="Status">
-                      <span className={`status-${item.status}`}>{item.attendanceReported ? "Reported complete pending confirmation" : statusLabel(item.status, item.selfReported)}</span>
+                      <span className={`status-${item.status}`}>{buildActionRegister(report).find((row) => row.id === item.id)?.status ?? (item.attendanceReported ? "Reported complete pending confirmation" : statusLabel(item.status, item.selfReported))}</span>
                     </td>
                     <td data-label="Detail">
                       {item.detail}
                       {expiryBadge(item.id, companyProfile)}
                     </td>
                     <td data-label="Reference" className="cite">
-                      {citeLabel(item.citation, report)}
+                      {(() => {
+                        const row = buildActionRegister(report).find((entry) => entry.id === item.id);
+                        return row ? `${row.document} p.${row.page || "?"} ${row.clause}`.trim() : citeLabel(item.citation, report);
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -841,7 +881,10 @@ export function ReportApp({
                     />
                     <div className="schedule-body">
                       <strong>{item.name}</strong>
-                      {item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required"}
+                      {(() => {
+                        const row = buildActionRegister(report).find((entry) => entry.id === item.id || entry.requirement.toLowerCase().includes(item.name.toLowerCase()));
+                        return row ? ` · ${row.status}` : item.requiredStatus === "optional" ? " · optional" : item.requiredStatus === "conditional" || !item.required ? " · if applicable" : " · required";
+                      })()}
                       {item.custom ? " · custom" : ""}
                       {item.suggestedOwner ? ` · suggested owner ${item.suggestedOwner}` : ""}
                       {item.suggestedDueDate ? ` · suggested due ${item.suggestedDueDate}` : item.dueDate ? " · user-assigned due date" : ""}
@@ -898,8 +941,11 @@ export function ReportApp({
                     {findingLabel(flag.findingClass ?? "commercial")}
                   </span>
                 </strong>
-                <p>{flag.detail}</p>
-                <div className="cite">{citeLabel(flag.citation, report)}</div>
+                <p>{buildActionRegister(report).find((row) => row.id === flag.id)?.finding ?? flag.detail}</p>
+                <div className="cite">{(() => {
+                  const row = buildActionRegister(report).find((entry) => entry.id === flag.id);
+                  return row ? `${row.document} p.${row.page || "?"} ${row.clause}`.trim() : citeLabel(flag.citation, report);
+                })()}</div>
               </article>
             ))
           )}
