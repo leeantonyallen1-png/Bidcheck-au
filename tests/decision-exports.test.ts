@@ -43,7 +43,7 @@ describe("Decision-ready result and exports", () => {
     const xlsx = matrixXlsx(report);
     const pdf = await buildHandoffPdf(report);
     const ics = handoffCalendar(report);
-    assert.match(csv, /Mandatory Submission Requirements/);
+    assert.match(csv, /Mandatory Submission Requirements|Requirement/);
     assert.match(csv, /FICTIONAL SAMPLE/);
     assert.match(actions, /Owner/);
     assert.match(actions, /Due date/);

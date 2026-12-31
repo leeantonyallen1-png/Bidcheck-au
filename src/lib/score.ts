@@ -1,4 +1,7 @@
+import { resolveCommercialAddendumChain } from "./addendum-chain";
 import { applyCurrentActions } from "./current-actions";
+import { repairReportCitations } from "./citation-repair";
+import { extractBlankFormFields } from "./form-fields";
 import {
   carriedByOtherParty,
   collectInsuranceResponsibility,
@@ -56,6 +59,11 @@ export function buildReport(options: {
     ),
     profile,
   );
+  const formFields = extractBlankFormFields(pages).filter(
+    (field) => !compliance.some((item) => item.requirement.toLowerCase() === field.requirement.toLowerCase()),
+  );
+  compliance.push(...formFields);
+  parsed.redFlags = resolveCommercialAddendumChain(parsed.redFlags, pages);
   parsed.schedules = parsed.schedules.map((item) => {
     const requiredStatus = classifyReturnable(
       `${item.name}. ${item.description ?? ""}. ${item.citation?.excerpt ?? ""}`,
@@ -134,7 +142,7 @@ export function buildReport(options: {
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
-  return applyCurrentActions(reportWithoutActions);
+  return applyCurrentActions(repairReportCitations(reportWithoutActions, pages));
 }
 
 function reportId(fileName: string, reference: string | null): string {
@@ -161,7 +169,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "abn",
         requirement: "ABN / ACN provided",
         category: "Identity",
-        findingClass: "hard_blocker",
+        findingClass: "pre_award",
         status: "check",
         detail: abnEntered
           ? `The profile contains the identifier ${entered}. It still needs to be entered in and submitted with the relevant tender form.`
@@ -948,7 +956,13 @@ function scoreTender(
     .filter((row) => !hardBlockers.some((blocker) => blocker.includes(row.requirement)))
     .slice(0, 3);
   if (unresolvedMandatory.length) {
-    reasons.unshift(`Unresolved mandatory requirements: ${unresolvedMandatory.map((row) => requirementReasonName(row.requirement)).join(", ")}.`);
+    reasons.unshift(
+      `These mandatory requirements are not met or not confirmed: ${unresolvedMandatory.map((row) => `${requirementReasonName(row.requirement)} (${row.status === "missing" ? "not met" : "not confirmed"})`).join("; ")}.`,
+    );
+  }
+  const preparation = compliance.filter((row) => row.id === "abn" && row.status !== "pass");
+  if (preparation.length) {
+    reasons.unshift("Preparation task: the ABN or ACN still needs to be entered on the tender form. This is not an unmet submission by itself.");
   }
 
   if (missingDocuments) {

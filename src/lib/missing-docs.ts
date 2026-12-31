@@ -42,7 +42,7 @@ export function detectMissingDocuments(
               ? "Principal's Specification"
               : cleanDocumentName(match);
       const named = normaliseDocumentName(cleaned);
-      if (!named || isCommonWord(named) || boundInsidePack(named, text, uploaded)) continue;
+      if (!named || isCommonWord(named) || postAwardInstrument(named, match) || boundInsidePack(named, text, uploaded)) continue;
       const cleanedName = named;
       if (!references.some((existing) => existing.toLowerCase() === cleanedName.toLowerCase())) references.push(cleanedName);
     }
@@ -92,6 +92,11 @@ function boundInsidePack(reference: string, text: string, uploaded: string[]): b
 
 function isCommonWord(value: string): boolean {
   return /^(?:register|registration|registered|the register)$/i.test(value.trim());
+}
+
+function postAwardInstrument(name: string, context: string): boolean {
+  return /\b(?:form of agreement|formal instrument of agreement|instrument of agreement)\b/i.test(`${name} ${context}`)
+    && /\b(?:after award|upon award|executed after|following award|successful tenderer)\b/i.test(context);
 }
 
 function citationForReference(pages: PageText[], reference: string): Citation | null {

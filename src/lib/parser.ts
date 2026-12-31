@@ -385,6 +385,8 @@ function extractPrincipal(pages: PageText[], text: string): string {
     const value = tidyPrincipal(clipPrincipal(defined[1]));
     if (acceptablePrincipal(value)) return value;
   }
+  const invited = `${cover}\n${headers}`.match(/\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,5}\s+(?:Pty Ltd|Limited|Ltd|Corporation|Authority|Council))\s+(?:invites|invitation)/);
+  if (invited?.[1] && acceptablePrincipal(invited[1])) return tidyPrincipal(invited[1]);
   const coverLegal = coverLegalEntity(`${cover}\n${headers}`);
   if (coverLegal) return coverLegal;
 
@@ -552,7 +554,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     timezone: dateTimezone(closing?.excerpt, timezone),
     mandatory: true,
     citation: closing,
-    calendarNote: closing ? calendarNoteFor(closing.excerpt) : null,
+    calendarNote: closingChoice?.display ? calendarNoteFor(closingChoice.display) : null,
     supersededValue: closingChoice?.supersededValues?.length
       ? closingChoice.supersededValues.join("; ")
       : closingChoice?.superseded?.excerpt
@@ -562,7 +564,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     supersededCitation: closingChoice?.superseded ?? null,
     supersededBy: closingChoice?.supersededBy ?? null,
     verificationWarning: closingChoice?.conflict
-      ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+      ? "Conflicting dates: two sources give different dates for this same event. Check the cited pages before relying on either date."
       : warning,
   });
 
@@ -587,7 +589,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       timezone: dateTimezone(briefing.excerpt, timezone),
       mandatory,
       citation: briefing,
-      calendarNote: calendarNoteFor(briefing.excerpt),
+      calendarNote: briefingChoice?.display ? calendarNoteFor(briefingChoice.display) : null,
       supersededValue: briefingChoice?.supersededValues?.length
         ? briefingChoice.supersededValues.join("; ")
         : briefingChoice?.superseded?.excerpt
@@ -596,7 +598,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       supersededCitation: briefingChoice?.superseded ?? null,
       supersededBy: briefingChoice?.supersededBy ?? null,
       verificationWarning: briefingChoice?.conflict
-        ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+        ? "Conflicting dates: two sources give different dates for this same event. Check the cited pages before relying on either date."
         : warning,
     });
   }
@@ -628,7 +630,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       timezone: dateTimezone(questions.excerpt, timezone),
       mandatory: false,
       citation: questions,
-      calendarNote: calendarNoteFor(questions.excerpt),
+      calendarNote: questionsChoice?.display ? calendarNoteFor(questionsChoice.display) : null,
       supersededValue: questionsChoice?.supersededValues?.length
         ? questionsChoice.supersededValues.join("; ")
         : questionsChoice?.superseded?.excerpt && parseAuDate(questionsChoice.superseded.excerpt)
@@ -637,7 +639,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       supersededCitation: questionsChoice?.superseded ?? null,
       supersededBy: questionsChoice?.supersededBy ?? null,
       verificationWarning: questionsChoice?.conflict
-        ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+        ? "Conflicting dates: two sources give different dates for this same event. Check the cited pages before relying on either date."
         : warning,
     });
   }
@@ -710,7 +712,7 @@ function controllingDateCitation(
   const baseDates = new Set(
     dated
       .filter((item) => addendumNumber(item.citation.fileName, item.hit.pageText) === 0)
-      .map((item) => parseAuDate(item.citation.excerpt)?.getTime())
+      .map((item) => parseAuDate(item.resolved?.display ?? "")?.getTime())
       .filter((value): value is number => value != null),
   );
   const citation = winner.citation;
@@ -1228,12 +1230,12 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     const numbered = /(?:^|\n)\s*(?:\d+(?:\.\d+)*\s+)?Schedule\s+(\d+)\s*[–\-:]\s*([^\n]{3,80})/gi;
     let match: RegExpExecArray | null;
     while ((match = numbered.exec(page.text))) {
-      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), scheduleRequired(page.text, match[0]), page.fileName);
     }
 
     const lettered = /(?:^|\n)\s*[•\-]?\s*Schedule\s+([A-Z][A-Z0-9-]*)\s*[—\-:]\s*([^\n]{3,80})/gi;
     while ((match = lettered.exec(page.text))) {
-      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), true, page.fileName);
+      add(`Schedule ${match[1]} — ${match[2].replace(/\s+/g, " ").trim()}`, page.page, match[0].trim(), scheduleRequired(page.text, match[0]), page.fileName);
     }
 
     const tableRows =
@@ -1241,6 +1243,11 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     while ((match = tableRows.exec(page.text))) {
       const required = !/optional|if applicable/i.test(match[3]);
       add(match[2].replace(/\s+/g, " ").trim(), page.page, match[0].trim(), required, page.fileName);
+    }
+
+    const marked = /(?:^|\n)\s*([A-Z][^\n]{3,80}?)\s*\[(Required|Optional|Mandatory|If applicable)\]/gi;
+    while ((match = marked.exec(page.text))) {
+      add(match[1].replace(/\s+/g, " ").trim(), page.page, match[0].trim(), !/optional|if applicable/i.test(match[2]), page.fileName);
     }
 
     const checklistContext = /returnable|complete and return|lodged with (?:the|your) tender|submission checklist|tender checklist/i.test(page.text);
@@ -1312,6 +1319,12 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
   }
 
   return [...found.values()].slice(0, 30);
+}
+
+function scheduleRequired(pageText: string, line: string): boolean {
+  if (/\[\s*optional\s*\]|\boptional\b|if applicable|where applicable/i.test(line)) return false;
+  if (/\[\s*required\s*\]|\b(?:required|mandatory|must be submitted|submit with)\b/i.test(line)) return true;
+  return /returnable|complete and return|lodged with (?:the|your) tender|submission checklist|tender checklist|must submit/i.test(pageText);
 }
 
 function piRequiredAtLodgement(sentence: string | null, text: string): boolean {

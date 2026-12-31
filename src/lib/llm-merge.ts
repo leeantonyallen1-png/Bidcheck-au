@@ -141,7 +141,9 @@ function applyMetadata(
   const reference = verified(extraction.metadata.reference, extraction.reference || parsed.reference || "");
   if (reference) parsed.reference = reference;
   const issuer = verified(extraction.metadata.issuingOrganisation, extraction.issuingOrganisation || extraction.principal);
-  if (issuer && acceptablePrincipal(issuer)) {
+  if (acceptablePrincipal(parsed.principal)) {
+    parsed.issuingOrganisation = parsed.issuingOrganisation ?? parsed.principal;
+  } else if (issuer && acceptablePrincipal(issuer)) {
     parsed.principal = issuer;
     parsed.issuingOrganisation = issuer;
   } else if (extraction.principal && acceptablePrincipal(extraction.principal)) {
@@ -235,6 +237,8 @@ export function classifyReturnable(
   declared?: ScheduleItem["requiredStatus"],
   documentName?: string,
 ): NonNullable<ScheduleItem["requiredStatus"]> {
+  if (/\[\s*optional\s*\]|\(\s*optional\s*\)/i.test(source) && !/\[\s*required\s*\]|\(\s*required\s*\)/i.test(source)) return "optional";
+  if (/\[\s*required\s*\]|\(\s*required\s*\)|\[\s*mandatory\s*\]/i.test(source)) return "required";
   const sentences = source.split(/(?<=[.;])\s+/).map((sentence) => sentence.trim()).filter(Boolean);
   const documentSentences = sentences.filter((sentence) => refersToDocument(sentence, documentName) || sentences.length <= 3);
   const subsectionOnly = (sentence: string) =>

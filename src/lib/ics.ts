@@ -92,10 +92,23 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
     if (event) events.push(event);
   }
 
-  for (const item of schedules) {
-    if (!item.dueDate || item.requiredStatus === "optional") continue;
-    const owner = item.owner.trim() || (item.suggestedOwner ? `Suggested: ${item.suggestedOwner}` : "");
-    const closing = report.dates.find((date) => date.id === "closing");
+  const calendarSchedules = schedules.length
+    ? schedules
+    : report.schedules
+        .filter((item) => item.requiredStatus !== "optional")
+        .map((item) => ({
+          ...item,
+          done: false,
+          owner: "",
+          dueDate: closing?.date || "",
+          dueTime: closing?.time ?? null,
+          dueTimezone: closing?.timezone ?? null,
+        }));
+  for (const item of calendarSchedules) {
+    if (item.requiredStatus === "optional") continue;
+    if (!item.dueDate && closing?.value) item.dueDate = closing.date || closing.value.slice(0, 10);
+    const suggestedOwner = "suggestedOwner" in item ? item.suggestedOwner : null;
+    const owner = item.owner.trim() || (suggestedOwner ? `Suggested: ${suggestedOwner}` : "");
     const timedValue = item.dueTime || closing?.time ? `${item.dueDate} ${item.dueTime ?? closing?.time ?? ""} ${item.dueTimezone ?? closing?.timezone ?? ""}` : item.dueDate;
     const event = item.dueTime || closing?.time
       ? dateEvent({
