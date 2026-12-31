@@ -80,8 +80,8 @@ describe("Blind-scoring recall classes", () => {
       source: "upload",
       includeLlm: false,
     });
-    const preAward = report.compliance.filter((item) => item.findingClass === "pre_award");
-    assert.ok(preAward.some((item) => /prior to commencement|WHS plan/i.test(`${item.requirement} ${item.detail}`)));
+    const preAward = report.compliance.filter((item) => item.findingClass === "pre_award" || item.findingClass === "post_award");
+    assert.ok(report.compliance.some((item) => item.findingClass === "post_award" && /prior to commencement|WHS plan/i.test(`${item.requirement} ${item.detail}`)));
     assert.ok(preAward.some((item) => /within 14 days of award|before execution/i.test(item.detail)));
     assert.equal(
       report.compliance.some((item) => item.findingClass === "hard_blocker" && /prior to commencement/i.test(item.detail)),
@@ -195,7 +195,7 @@ describe("Blind-scoring recall classes", () => {
       includeLlm: false,
     });
     const brief = buildDecisionBrief(report);
-    assert.ok((report.unreadPages ?? []).some((item) => /page 2: not read, check manually/i.test(item)));
+    assert.ok((report.unreadPages ?? []).some((item) => /Page 2 of mixed\.pdf: not read, check manually/i.test(item)));
     assert.ok(brief.confidence.notRead.some((item) => /not read, check manually/i.test(item)));
     assert.equal(report.compliance.some((item) => item.status === "pass" && /page 2/i.test(item.detail)), false);
   });

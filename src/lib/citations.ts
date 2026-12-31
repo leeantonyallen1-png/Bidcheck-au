@@ -90,11 +90,7 @@ export function clauseNear(text: string, index: number): string | null {
   const prevLine = text.slice(prevLineStart, lineStart).trim();
   const prevClause = prevLine.match(/^Clause\s+\d+(?:\.\d+)?/i);
   if (prevClause) return prevClause[0];
-  const ahead = text.slice(index, index + 240);
-  const nextLabel = ahead.search(/\n[A-Z][^\n]{8,80}:/);
-  const window = nextLabel > 12 ? ahead.slice(0, nextLabel) : ahead;
-  const after = window.match(/\(Clause\s+[^)]+\)/i) ?? window.match(/\bClause\s+\d+(?:\.\d+)?/i);
-  return after ? after[0].replace(/[()]/g, "") : null;
+  return null;
 }
 
 export function findCitation(

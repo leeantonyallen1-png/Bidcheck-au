@@ -21,6 +21,7 @@ export function DecisionBriefPanel({
       <BriefSection title="Recommendation reasons" items={brief.reasons} onJump={onJump} />
       <BriefSection title="Mandatory Submission Requirements" items={brief.mandatory} onJump={onJump} />
       <BriefSection title="Pre-Award Conditions" items={brief.preAward} onJump={onJump} />
+      <BriefSection title="Post-award / pre-commencement" items={brief.postAward} onJump={onJump} empty="No post-award conditions were extracted." />
       <BriefSection title="Missing Information" items={brief.missing} onJump={onJump} empty="No missing document was detected. Still check the buyer portal." />
       <BriefSection title="Commercial Risks" items={brief.commercial} onJump={onJump} />
       <BriefSection title="Evaluation criteria" items={brief.evaluation} onJump={onJump} empty="No evaluation weightings were extracted." />

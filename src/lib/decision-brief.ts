@@ -14,6 +14,7 @@ export type DecisionBrief = {
   reasons: DecisionItem[];
   mandatory: DecisionItem[];
   preAward: DecisionItem[];
+  postAward: DecisionItem[];
   missing: DecisionItem[];
   commercial: DecisionItem[];
   evaluation: DecisionItem[];
@@ -32,6 +33,9 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
   const preAward = report.compliance
     .filter((item) => item.findingClass === "pre_award")
     .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, "verified"));
+  const postAward = report.compliance
+    .filter((item) => item.findingClass === "post_award")
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.citation ? "verified" : "manual"));
   const missing: DecisionItem[] = [];
   const missingItems = report.compliance.filter((item) => item.findingClass === "missing_information");
   if (missingItems.length) {
@@ -100,6 +104,7 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
     reasons,
     mandatory,
     preAward,
+    postAward,
     missing,
     commercial,
     evaluation,

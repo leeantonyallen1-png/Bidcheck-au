@@ -35,6 +35,7 @@ export type ParsedTender = {
   missingAddendum: boolean;
   obligations: ExtractedObligation[];
   evaluationCriteria: EvaluationCriterion[];
+  jurisdiction: string | null;
 };
 
 export type ExtractedRequirements = {
@@ -137,6 +138,7 @@ export function parseTender(pages: PageText[]): ParsedTender {
     redFlags: extractRedFlags(pages, text),
     obligations: extractObligations(pages),
     evaluationCriteria: extractEvaluationCriteria(pages),
+    jurisdiction: detectStateCue(text)?.state ?? null,
     workersCompLegacyAct: requirements.workersCompLegacyAct,
     missingAddendum: hasMissingAddendum(pages),
   };
@@ -334,7 +336,11 @@ function cleanTitle(value: string): string {
 
 function extractPrincipal(pages: PageText[], text: string): string {
   const cover = pages[0]?.text ?? "";
-  const coverLegal = coverLegalEntity(cover);
+  const headers = pages
+    .slice(0, 8)
+    .map((page) => page.text.split("\n").slice(0, 6).join("\n"))
+    .join("\n");
+  const coverLegal = coverLegalEntity(`${cover}\n${headers}`);
   if (coverLegal) return coverLegal;
 
   const headContractor = text.match(
@@ -344,6 +350,9 @@ function extractPrincipal(pages: PageText[], text: string): string {
     const value = tidyPrincipal(headContractor[1]);
     if (!PLACEHOLDER_PRINCIPAL.test(value)) return value;
   }
+
+  const namedCouncil = `${cover}\n${headers}`.match(/\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,3}\s+(?:Regional Council|Shire Council|City Council))\b/);
+  if (namedCouncil?.[1]) return tidyPrincipal(namedCouncil[1]);
 
   const councils = [...text.matchAll(/\b((?:City|Shire|Town|Regional Council) of [A-Za-z]+)/gi)].map((match) =>
     tidyPrincipal(match[1]),
@@ -437,6 +446,9 @@ const CLOSING_PATTERNS = [
   /closing date (?:is|has been) (?:extended|revised|amended|changed)[^.\n]{0,110}/i,
   /tenders? now close[^.\n]{0,90}/i,
   /submissions? close[^.\n]{0,90}/i,
+  /closing time[^.\n]{0,100}/i,
+  /(?:closing|close) (?:date and time|time) (?:is|has been) (?:extended|revised|amended|changed)[^.\n]{0,110}/i,
+  /extended to\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)[^.\n]{0,80}/i,
 ];
 
 const BRIEFING_PATTERNS = [
@@ -459,7 +471,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     id: "closing",
     label: "Tender closing",
     value: closing
-      ? tidyDateValue(closing.excerpt)
+      ? tidyDateValue(bindDateToLabel(closing.excerpt, /tenders?\s+close|closing|deadline|submission/i))
       : "Closing date not clearly extracted — check the RFT cover and lodgement clause.",
     timezone: dateTimezone(closing?.excerpt, timezone),
     mandatory: true,
@@ -494,7 +506,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
         : mandatory
           ? "Mandatory briefing / site visit"
           : "Briefing / site visit",
-      value: applyCalendarCorrection(tidyDateValue(briefing.excerpt)),
+      value: applyCalendarCorrection(tidyDateValue(bindDateToLabel(briefing.excerpt, /briefing|site (?:visit|inspection|meeting)/i))),
       timezone: dateTimezone(briefing.excerpt, timezone),
       mandatory,
       citation: briefing,
@@ -522,6 +534,8 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     /written queries close[^.\n]{0,100}/i,
     /queries close[^.\n]{0,90}/i,
     /questions close[^.\n]{0,90}/i,
+    /(?:question|clarification|quer(?:y|ies)) deadline[^.\n]{0,100}/i,
+    /(?:questions|queries|clarifications) (?:deadline )?(?:is|are) (?:extended|revised|amended)[^.\n]{0,100}/i,
   ];
   const questionsChoice = controllingDateCitation(pages, questionPatterns);
   const questions = questionsChoice?.citation ?? findCitation(pages, questionPatterns);
@@ -529,7 +543,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     items.push({
       id: "questions",
       label: "Q&A / clarification deadline",
-      value: applyCalendarCorrection(tidyDateValue(questions.excerpt)),
+      value: applyCalendarCorrection(tidyDateValue(bindDateToLabel(questions.excerpt, /question|quer(?:y|ies)|clarification|RFI/i))),
       timezone: dateTimezone(questions.excerpt, timezone),
       mandatory: false,
       citation: questions,
@@ -582,7 +596,7 @@ function controllingDateCitation(
   const hits = patterns.flatMap((pattern) => findAllCitations(ranked, pattern, { skipToc: false }));
   const dated = hits
     .map((hit) => ({ hit, citation: citationFromHit(hit) }))
-    .filter((item) => parseAuDate(item.citation.excerpt) || parseAuDate(item.hit.pageText.slice(item.hit.index, item.hit.index + 180)));
+    .filter((item) => parseAuDate(item.citation.excerpt) || parseAuDate(item.hit.pageText.slice(item.hit.index, item.hit.index + 220)));
   if (!dated.length) {
     const fallback = findBestDateCitation(pages, patterns);
     return fallback ? { citation: fallback, superseded: null, supersededBy: null, supersededValues: null, conflict: false } : null;
@@ -595,11 +609,12 @@ function controllingDateCitation(
   });
   const winner = dated[0];
   const winnerRank = addendumNumber(winner.citation.fileName, winner.hit.pageText);
-  const winnerDate = parseAuDate(winner.citation.excerpt)?.getTime() ?? parseAuDate(winner.hit.pageText)?.getTime() ?? null;
+  const winnerDate = parseAuDate(winner.citation.excerpt)?.getTime() ?? null;
   const olderItems = dated.filter((item) => {
     const rank = addendumNumber(item.citation.fileName, item.hit.pageText);
     const itemDate = parseAuDate(item.citation.excerpt)?.getTime() ?? null;
-    return rank < winnerRank && itemDate !== null && itemDate !== winnerDate;
+    const timeDiffers = clockKey(item.citation.excerpt) !== clockKey(winner.citation.excerpt);
+    return rank < winnerRank && itemDate !== null && (itemDate !== winnerDate || timeDiffers);
   });
   const supersededValues = [
     ...new Set(
@@ -656,6 +671,29 @@ function findBestDateCitation(pages: PageText[], patterns: RegExp[]): Citation |
 
 function tidyDateValue(excerpt: string): string {
   return applyCalendarCorrection(excerpt.replace(/\s+/g, " ").trim());
+}
+
+function bindDateToLabel(excerpt: string, label: RegExp): string {
+  const text = excerpt.replace(/\s+/g, " ").trim();
+  const flags = label.flags.includes("g") ? label.flags : `${label.flags}g`;
+  const matches = [...text.matchAll(new RegExp(label.source, flags))];
+  if (!matches.length) return text;
+  const dated = matches
+    .map((match) => {
+      const tail = text.slice(match.index ?? 0);
+      const date = tail.search(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i);
+      return { tail, date };
+    })
+    .filter((item) => item.date >= 0)
+    .sort((a, b) => a.date - b.date)[0];
+  const tail = dated?.tail ?? text.slice(matches[matches.length - 1].index ?? 0);
+  const dates = [...tail.matchAll(/\b\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/gi)];
+  if (!dates.length) return text;
+  return tail.trim() || text;
+}
+
+function clockKey(value: string): string {
+  return value.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i)?.[0]?.toLowerCase().replace(/\s+/g, "") ?? "";
 }
 
 function dateTimezone(excerpt: string | undefined, fallback: string): string {
@@ -972,6 +1010,7 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     if (/schedule of rates of prices in the|pricing schedule includes|pricing schedule submitted|obtainable by|pursuant to their/i.test(cleaned)) {
       return;
     }
+    if (/^(?:site rules|special conditions|general conditions|performance clause)\b/i.test(cleaned)) return;
     const key = cleaned.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const scheduleNo = cleaned.match(/^schedule\s+([a-z0-9]+)/i)?.[1]?.toLowerCase();
     const existingKey = [...found.keys()].find((existing) => {
@@ -1012,6 +1051,16 @@ function extractSchedules(pages: PageText[]): ScheduleItem[] {
     while ((match = tableRows.exec(page.text))) {
       const required = !/optional|if applicable/i.test(match[3]);
       add(match[2].replace(/\s+/g, " ").trim(), page.page, match[0].trim(), required, page.fileName);
+    }
+
+    const checklistContext = /returnable|complete and return|lodged with (?:the|your) tender|submission checklist|tender checklist/i.test(page.text);
+    if (checklistContext) {
+      const bareRows = /(?:^|\n)\s*(?:\d+(?:\.\d+)*|[•\-☐☑])\s+([A-Z][^\n]{6,90})/g;
+      while ((match = bareRows.exec(page.text))) {
+        const name = match[1].replace(/\s+/g, " ").trim();
+        if (/site rules|special conditions|performance|questionnaire item/i.test(name)) continue;
+        add(name, page.page, match[0].trim(), !/optional|if applicable/i.test(name), page.fileName);
+      }
     }
 
     const addedReturnable =
@@ -1229,6 +1278,13 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
     { id: "msic", title: "Site security clearance", severity: "medium", pattern: /MSIC-style clearance[^.\n]{0,80}/i },
     { id: "portal", title: "Prequalification portal", severity: "medium", pattern: /prequalification portal[^.\n]{0,100}|vendor portal[^.\n]{0,80}/i },
     { id: "kpi", title: "KPI abatement", severity: "high", pattern: /KPI abatement[^.\n]{0,100}/i },
+    { id: "back-to-back", title: "Back-to-back obligations", severity: "high", pattern: /back[- ]to[- ]back[^.\n]{0,120}/i },
+    { id: "payment-conditions", title: "Payment conditions", severity: "medium", pattern: /(?:paid|payment is made) only (?:when|if|after)[^.\n]{0,80}|payment is conditional[^.\n]{0,80}|pay[- ]when[- ]paid|pay[- ]if[- ]paid/i },
+    { id: "set-off", title: "Set-off", severity: "medium", pattern: /set[- ]off[^.\n]{0,100}/i },
+    { id: "eot", title: "Extension of time conditions", severity: "medium", pattern: /extension of time[^.\n]{0,120}/i },
+    { id: "liability-cap", title: "Liability cap or exclusion", severity: "medium", pattern: /(?:liability|exclusion)[^.\n]{0,40}(?:capped|limited to|excluded|consequential)[^.\n]{0,80}/i },
+    { id: "rate-adjustment", title: "Rate adjustment", severity: "medium", pattern: /(?:rise and fall|rate adjustment|price adjustment)[^.\n]{0,100}/i },
+    { id: "indicative-qty", title: "Indicative quantities", severity: "medium", pattern: /indicative quantit[^.\n]{0,100}|quantities are indicative[^.\n]{0,80}/i },
     { id: "highrisk", title: "High-risk work licences", severity: "high", pattern: /high-risk work licences[^.\n]{0,100}/i },
     { id: "panel", title: "Panel term and options", severity: "medium", pattern: /panel term[^.\n]{0,90}/i },
   ];
@@ -1237,7 +1293,7 @@ function extractRedFlags(pages: PageText[], text: string): RedFlag[] {
     if (!citation) continue;
     if (flag.id === "works" && /maintained by the (?:Head Contractor|Principal)/i.test(citation.excerpt)) continue;
     if (flag.id === "unlimited" && findLdCap(operative)) continue;
-    if (isOptionalRequirement(citation.excerpt)) continue;
+    if (flag.id !== "set-off" && isOptionalRequirement(citation.excerpt)) continue;
     flags.push({
       id: flag.id,
       title: flag.title,

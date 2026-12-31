@@ -30,9 +30,9 @@ export async function extractPdfPages(bytes: Uint8Array, fileName?: string): Pro
     );
   }
   const extracted = await extractText(pdf, { mergePages: false });
-  const pages = extracted.text.map((text, index) => ({
+  const pages = Array.from({ length: pdf.numPages }, (_, index) => ({
     page: index + 1,
-    text: normalisePageText(text),
+    text: normalisePageText(extracted.text[index] ?? ""),
     fileName,
   }));
   const usable = pages.reduce((sum, page) => sum + page.text.replace(/\s+/g, "").length, 0);

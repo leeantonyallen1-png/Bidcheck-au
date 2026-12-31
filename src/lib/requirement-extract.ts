@@ -12,15 +12,17 @@ export type ExtractedObligation = {
   id: string;
   requirement: string;
   detail: string;
-  findingClass: "hard_blocker" | "pre_award";
+  findingClass: "hard_blocker" | "pre_award" | "post_award";
   citation: Citation;
 };
 
-const OBLIGATION = /\b(?:must|shall|is required to|are required to|tenderers are to|respondent is to|tenderer is to)\b/i;
+const OBLIGATION = /\b(?:must|shall|is required|are required|tenderers are to|respondent is to|tenderer is to)\b/i;
 const SUBMISSION =
   /\b(?:with the tender|at lodgement|as part of the submission|returnable|with the submission|at tender close|lodged with|submitted with|include with)\b/i;
 const PRE_AWARD =
-  /\b(?:prior to award|before award|before execution|prior to commencement|prior to mobilisation|prior to mobilization|within \d+ days of (?:award|acceptance)|before contract execution)\b/i;
+  /\b(?:prior to award|before award|before execution|before contract execution|within \d+ days of (?:award|acceptance))\b/i;
+const POST_AWARD =
+  /\b(?:prior to commencement|prior to mobilisation|prior to mobilization|after award|pre-start|before commencing|payment claim)\b/i;
 
 const CLASS_PATTERNS: Array<{ id: string; label: string; pattern: RegExp }> = [
   { id: "personnel", label: "Nominated personnel and competency", pattern: /\bnominate\b.{0,80}\b(?:who holds|supervisor|lead|competenc)/i },
@@ -45,15 +47,15 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
     for (const sentence of sentences) {
       if (isOptionalRequirement(sentence)) continue;
       if (!OBLIGATION.test(sentence) && !SUBMISSION.test(sentence) && !PRE_AWARD.test(sentence)) continue;
-      const matched = CLASS_PATTERNS.find((item) => item.pattern.test(sentence));
-      if (!matched && !(OBLIGATION.test(sentence) && (SUBMISSION.test(sentence) || PRE_AWARD.test(sentence)))) continue;
-      const findingClass = PRE_AWARD.test(sentence) && !SUBMISSION.test(sentence) ? "pre_award" : "hard_blocker";
+      const matched = CLASS_PATTERNS.find((item) => item.pattern.test(sentence) && labelFits(item.id, sentence));
+      if (!matched && !(OBLIGATION.test(sentence) && (SUBMISSION.test(sentence) || PRE_AWARD.test(sentence) || POST_AWARD.test(sentence)))) continue;
+      const findingClass = classifyStage(sentence);
       if (findingClass === "hard_blocker" && !SUBMISSION.test(sentence) && !matched) continue;
       push(found, {
         id: matched?.id ?? slug(sentence),
         requirement: matched?.label ?? shortLabel(sentence),
         detail: sentence,
-        findingClass: PRE_AWARD.test(sentence) && !/\bat lodgement|with the tender|returnable\b/i.test(sentence) ? "pre_award" : findingClass,
+        findingClass,
         citation: citation(page, sentence),
       });
     }
@@ -64,7 +66,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
         id: slug(row.item),
         requirement: row.item,
         detail: row.text,
-        findingClass: "hard_blocker",
+        findingClass: classifyStage(row.text),
         citation: citation(page, row.text),
       });
     }
@@ -76,7 +78,7 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
         id: slug(note),
         requirement: shortLabel(note),
         detail: note,
-        findingClass: PRE_AWARD.test(note) ? "pre_award" : "hard_blocker",
+        findingClass: classifyStage(note),
         citation: citation(page, note),
       });
     }
@@ -85,8 +87,23 @@ export function extractObligations(pages: PageText[]): ExtractedObligation[] {
   return found.slice(0, 40);
 }
 
+function classifyStage(sentence: string): ExtractedObligation["findingClass"] {
+  if (POST_AWARD.test(sentence) && !SUBMISSION.test(sentence)) return "post_award";
+  if (PRE_AWARD.test(sentence) && !SUBMISSION.test(sentence)) return "pre_award";
+  return "hard_blocker";
+}
+
+function labelFits(id: string, sentence: string): boolean {
+  if (id === "whs-plan") return /plan|management system/i.test(sentence) && !/weighting|evaluation/i.test(sentence);
+  if (id === "subcontractors") return /subcontractor/i.test(sentence) && /list|schedule/i.test(sentence);
+  if (id === "competency") return /competenc|qualification|certificate/i.test(sentence);
+  return true;
+}
+
 function push(found: ExtractedObligation[], item: ExtractedObligation): void {
-  if (found.some((existing) => existing.requirement.toLowerCase() === item.requirement.toLowerCase())) return;
+  const key = item.detail.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  if (found.some((existing) => existing.detail.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === key)) return;
+  if (found.some((existing) => existing.requirement.toLowerCase() === item.requirement.toLowerCase() && existing.findingClass === item.findingClass)) return;
   found.push(item);
 }
 
@@ -119,14 +136,20 @@ function footnotes(text: string): string[] {
 function citation(page: PageText, excerpt: string): Citation {
   return {
     page: page.page,
-    clause: excerpt.match(/Clause\s+\d+(?:\.\d+)?/i)?.[0] ?? null,
+    clause: clauseOnSameLine(page.text, excerpt),
     excerpt: excerpt.slice(0, 280),
     fileName: page.fileName ?? null,
   };
 }
 
+function clauseOnSameLine(pageText: string, excerpt: string): string | null {
+  const line = pageText.split("\n").find((item) => item.includes(excerpt.slice(0, 32)));
+  return line?.match(/^\s*(Clause\s+\d+(?:\.\d+)?)/i)?.[1] ?? null;
+}
+
 function shortLabel(sentence: string): string {
-  return sentence.replace(/\s+/g, " ").trim().slice(0, 90);
+  const cleaned = sentence.replace(/\s+/g, " ").replace(/^(?:page\s+\d+\s+of\s+\d+|request for tender)\s*/i, "").trim();
+  return cleaned.slice(0, 90);
 }
 
 function slug(value: string): string {

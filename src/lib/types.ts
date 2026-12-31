@@ -49,11 +49,16 @@ export type CompanyProfile = {
   highRiskWorkLicencesStatus?: TriState;
   motorVehiclePlantStatus?: TriState;
   waBasedStatus?: TriState;
+  abn?: string;
+  assessmentDate?: string;
+  operatingJurisdictions?: string;
+  licenceJurisdiction?: string;
+  performanceSecurityCapacity?: string;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";
 
-export type FindingClass = "hard_blocker" | "pre_award" | "desirable" | "commercial" | "missing_information";
+export type FindingClass = "hard_blocker" | "pre_award" | "post_award" | "desirable" | "commercial" | "missing_information";
 
 export type Verdict = "GO" | "CONDITIONAL" | "NO-GO";
 
@@ -167,6 +172,8 @@ export type AnalysisReport = {
   pagesNotAnalysed?: number;
   unreadPages?: string[];
   evaluationCriteria?: EvaluationCriterion[];
+  assessmentDate?: string;
+  jurisdiction?: string | null;
   disclaimer: string;
 };
 
@@ -228,6 +235,7 @@ export const FINDING_CLASS_LABEL: Record<FindingClass, string> = {
   desirable: "Desirable / Qualitative",
   commercial: "Commercial Risk",
   missing_information: "Missing Information",
+  post_award: "Post-award / pre-commencement",
 };
 
 export const FICTIONAL_SAMPLE_LABEL = "FICTIONAL SAMPLE TENDER — FOR DEMONSTRATION ONLY";

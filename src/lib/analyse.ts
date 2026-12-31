@@ -62,8 +62,8 @@ export async function analysePdfPack(options: {
   }
   const omitted = pagesNotAnalysed(pages);
   const unreadPages = pages
-    .filter((page) => page.text.replace(/\s+/g, "").length < 20)
-    .map((page) => `${page.fileName ?? "document"} page ${page.page}: not read, check manually`);
+    .filter((page) => page.text.replace(/[^A-Za-z]/g, "").length < 12)
+    .map((page) => `Page ${page.page} of ${page.fileName ?? "document"}: not read, check manually`);
   const llm =
     options.includeLlm === true
       ? await enrichWithLlm(pages, {
@@ -176,6 +176,11 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
   if (typeof input.experience === "string") next.experience = input.experience.slice(0, 400);
   if (typeof input.capacity === "string") next.capacity = input.capacity.slice(0, 200);
   if (typeof input.motorVehiclePlant === "string") next.motorVehiclePlant = input.motorVehiclePlant.slice(0, 80);
+  if (typeof input.abn === "string") next.abn = input.abn.slice(0, 20);
+  if (typeof input.assessmentDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.assessmentDate)) next.assessmentDate = input.assessmentDate;
+  if (typeof input.operatingJurisdictions === "string") next.operatingJurisdictions = input.operatingJurisdictions.slice(0, 80);
+  if (typeof input.licenceJurisdiction === "string") next.licenceJurisdiction = input.licenceJurisdiction.slice(0, 40);
+  if (typeof input.performanceSecurityCapacity === "string") next.performanceSecurityCapacity = input.performanceSecurityCapacity.slice(0, 80);
   for (const key of ["plExpiry", "piExpiry", "wcExpiry", "electricalLicenceExpiry"] as const) {
     if (typeof input[key] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input[key] as string)) next[key] = input[key];
   }

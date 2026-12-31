@@ -459,6 +459,26 @@ export function HomeApp() {
                     ))}
                   </div>
                   <label>
+                    ABN
+                    <input value={profile.abn ?? ""} onChange={(event) => update("abn", event.target.value)} />
+                  </label>
+                  <label>
+                    Assessment date
+                    <input type="date" value={profile.assessmentDate ?? ""} onChange={(event) => update("assessmentDate", event.target.value)} />
+                  </label>
+                  <label>
+                    Operating jurisdictions
+                    <input value={profile.operatingJurisdictions ?? ""} onChange={(event) => update("operatingJurisdictions", event.target.value)} />
+                  </label>
+                  <label>
+                    Licence jurisdiction
+                    <input value={profile.licenceJurisdiction ?? ""} onChange={(event) => update("licenceJurisdiction", event.target.value)} />
+                  </label>
+                  <label>
+                    Performance security capacity
+                    <input value={profile.performanceSecurityCapacity ?? ""} onChange={(event) => update("performanceSecurityCapacity", event.target.value)} />
+                  </label>
+                  <label>
                     Company name
                     <input
                       value={profile.companyName ?? ""}

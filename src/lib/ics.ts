@@ -18,7 +18,7 @@ const SAMPLE_ICS_NOTE = "FICTIONAL SAMPLE / DEMO TENDER — DO NOT DIARY AS A LI
 
 function sampleSummary(report: AnalysisReport, summary: string): string {
   const provisional =
-    report.incompletePack || report.missingDocuments?.references.some((item) => /addendum/i.test(item))
+    Boolean(report.missingDocuments?.references.some((item) => /^Addendum\b/i.test(item)))
       ? "[PROVISIONAL — MISSING ADDENDUM] "
       : "";
   const sample = report.fictionalSample || report.source === "sample" ? "[SAMPLE] " : "";

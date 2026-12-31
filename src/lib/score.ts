@@ -76,6 +76,8 @@ export function buildReport(options: {
     pagesNotAnalysed: options.pagesNotAnalysed ?? 0,
     unreadPages: options.unreadPages ?? [],
     evaluationCriteria: parsed.evaluationCriteria ?? [],
+    assessmentDate: profile.assessmentDate,
+    jurisdiction: parsed.jurisdiction,
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
@@ -165,11 +167,13 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     const limit = req.workersCompMillions ? ` — not less than $${req.workersCompMillions} million` : "";
     const actNote = parsed.workersCompLegacyAct
       ? " This RFT cites the Workers' Compensation and Injury Management Act 1981 (WA), which was superseded by the Workers' Compensation and Injury Management Act 2023 (WA) on 1 July 2024."
-      : " Confirm cover meets the Workers' Compensation and Injury Management Act 2023 (WA) where the Works are in WA.";
+      : parsed.jurisdiction === "WA" || !parsed.jurisdiction
+        ? " Confirm cover meets the workers compensation legislation that applies where the Works are performed."
+        : ` Confirm workers compensation cover meets the legislation that applies in ${parsed.jurisdiction}.`;
     items.push(
       item({
         id: "wc",
-        requirement: `Workers Compensation (WA if working in WA)${limit}`,
+        requirement: `Workers Compensation${parsed.jurisdiction ? ` (${parsed.jurisdiction})` : ""}${limit}`,
         category: "Insurance",
         findingClass: fieldUnknown(profile, profile.workersCompStatus) || profile.workersComp ? req.workersCompStage : "hard_blocker",
         status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : profile.workersComp ? "check" : "missing",
@@ -190,8 +194,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   }
 
   const piNotRequired =
-    req.professionalIndemnityMillions == null &&
-    /not required|not applicable|no professional indemnity/i.test(`${req.piCitation?.excerpt ?? ""}`);
+    (req.professionalIndemnityMillions == null &&
+      /not required|not applicable|no professional indemnity/i.test(`${req.piCitation?.excerpt ?? ""}`)) ||
+    /if held|only if held|held by the principal/i.test(`${req.piCitation?.excerpt ?? ""}`);
   if (!piNotRequired && (req.professionalIndemnityMillions || req.piCitation)) {
     const needed = req.professionalIndemnityMillions;
     const held = profilePiMillions(profile.professionalIndemnity);
@@ -289,7 +294,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     items.push(
       item({
         id: "elec",
-        requirement: "Electrical Contractor licence (WA Building and Energy)",
+        requirement: parsed.jurisdiction === "WA" || !parsed.jurisdiction
+          ? "Electrical contractor licence"
+          : `Electrical contractor licence (${parsed.jurisdiction})`,
         category: "Licence",
         findingClass: covered || req.licenceStage === "pre_award" || /may be supplied|if held|encouraged|not mandatory|not required/i.test(req.electricalCitation?.excerpt ?? "") ? "pre_award" : "hard_blocker",
         status: "check",
@@ -428,7 +435,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
-  if (req.contractWorks && !req.contractWorksByHeadContractor) {
+  if (req.contractWorks && !req.contractWorksByHeadContractor && !/held by the principal|if held|not required of the tenderer/i.test(req.contractWorksCitation?.excerpt ?? "")) {
     items.push(
       item({
         id: "contract-works",
@@ -536,6 +543,14 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   return items;
 }
 
+function assessmentDate(profile: CompanyProfile): Date {
+  if (profile.assessmentDate && /^\d{4}-\d{2}-\d{2}$/.test(profile.assessmentDate)) {
+    const [year, month, day] = profile.assessmentDate.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
+  return new Date();
+}
+
 function withObligations(items: ComplianceItem[], obligations: ParsedTender["obligations"]): ComplianceItem[] {
   const next = [...items];
   for (const obligation of obligations ?? []) {
@@ -546,7 +561,7 @@ function withObligations(items: ComplianceItem[], obligations: ParsedTender["obl
     next.push({
       id: `ob-${obligation.id}`,
       requirement: obligation.requirement,
-      category: obligation.findingClass === "pre_award" ? "Pre-award" : "Submission",
+        category: obligation.findingClass === "pre_award" ? "Pre-award" : obligation.findingClass === "post_award" ? "Post-award" : "Submission",
       findingClass: obligation.findingClass,
       status: "check",
       detail: obligation.detail,
@@ -593,7 +608,7 @@ function scoreTender(
   const closing = parsed.dates.find((item) => item.id === "closing");
   const closingDate = closing ? parseAuDate(closing.value) : null;
   if (closingDate) {
-    const days = daysUntilClose(closingDate);
+    const days = daysUntilClose(closingDate, assessmentDate(profile));
     if (days < 0) {
       score -= 45;
       const message = "The extracted closing date appears to have already passed.";
@@ -616,7 +631,7 @@ function scoreTender(
   const briefing = parsed.dates.find((item) => item.id === "briefing" && item.mandatory);
   if (briefing) {
     const briefingDate = parseAuDate(briefing.value);
-    if (briefingDate && briefingDate.getTime() < Date.now() - 86_400_000) {
+    if (briefingDate && briefingDate.getTime() < assessmentDate(profile).getTime() - 86_400_000) {
       if (profile.siteVisitStatus === "yes" || profile.siteVisitAttended) {
         reasons.push("The mandatory site visit date has passed. The profile records attendance — keep the sign-in evidence and verify it against the principal's register.");
       } else {
@@ -690,7 +705,7 @@ function scoreTender(
     verdict = "CONDITIONAL";
   }
 
-  if (missingDocuments) {
+  if (missingDocuments && !hardBlockerOverride) {
     if (verdict === "GO") verdict = "CONDITIONAL";
     reasons.unshift(
       `${INCOMPLETE_PACK_LABEL}. ${missingDocuments.references.join(", ")} ${missingDocuments.references.length === 1 ? "is" : "are"} not in the uploaded pack. Do not treat any deadline as definitive until the missing documents are checked.`,

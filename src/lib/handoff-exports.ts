@@ -12,6 +12,7 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
     ...brief.mandatory.map((item, index) => matrixRow(index + 1, "Mandatory Submission Requirements", item, label)),
     ...brief.missing.map((item, index) => matrixRow(index + 1, "Missing Information", item, label)),
     ...brief.preAward.map((item, index) => matrixRow(index + 1, "Pre-Award Conditions", item, label)),
+    ...brief.postAward.map((item, index) => matrixRow(index + 1, "Post-award / pre-commencement", item, label)),
     ...brief.commercial.map((item, index) => matrixRow(index + 1, "Commercial Risks", item, label)),
     ...brief.evaluation.map((item, index) => matrixRow(index + 1, "Evaluation criteria", item, label)),
     ...report.schedules.map((item, index) =>
@@ -57,7 +58,7 @@ export function actionChecklistRows(report: AnalysisReport): string[][] {
     ...[...brief.mandatory, ...brief.missing, ...brief.preAward].map((item) => [
       item.title,
       "",
-      close,
+      isoDate(close),
       "Open",
       citationLabel(item),
       label,
@@ -143,6 +144,16 @@ export function handoffCalendar(report: AnalysisReport): string {
   const ics = buildTenderIcs(report, []);
   if (!(report.fictionalSample || report.source === "sample")) return ics;
   return ics.replace("BEGIN:VCALENDAR", `BEGIN:VCALENDAR\nX-WR-CALNAME:${FICTIONAL_SAMPLE_LABEL}`);
+}
+
+function isoDate(value: string): string {
+  const named = value.match(/\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b/i);
+  if (!named) return "";
+  const months: Record<string, string> = {
+    january: "01", february: "02", march: "03", april: "04", may: "05", june: "06",
+    july: "07", august: "08", september: "09", october: "10", november: "11", december: "12",
+  };
+  return `${named[3]}-${months[named[2].toLowerCase()]}-${named[1].padStart(2, "0")}`;
 }
 
 function matrixRow(priority: number, section: string, item: { title: string; status?: string; detail: string; citation: AnalysisReport["compliance"][number]["citation"]; evidence: string }, label: string): string[] {
