@@ -5,7 +5,7 @@ import { AnalysisUnavailableError } from "./provider-error";
 import { applyReconciledEvaluation, attachDateParts, dedupeReportDates, rewriteBriefingFromEvaluation } from "./reconcile";
 import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
-import { jurisdictionFromProfile, parseTender, profileLiabilityMillions } from "./parser";
+import { finaliseTitle, jurisdictionFromProfile, parseTender, profileLiabilityMillions } from "./parser";
 import { extractPdfPages, PdfExtractError, usableTextLength } from "./pdf-extract";
 import { ocrUnreadPages, pageHasUsableText } from "./ocr";
 import { buildSamplePdf } from "./sample-pdf";
@@ -267,7 +267,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     analysisLabel: "Preliminary parser preview",
     preview: true,
     fictionalSample: report.fictionalSample,
-    tenderTitle: report.tenderTitle,
+    tenderTitle: finaliseTitle(report.tenderTitle),
     principal: report.principal,
     reference: report.reference,
     verdict: "CONDITIONAL",

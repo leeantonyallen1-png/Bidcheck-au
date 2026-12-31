@@ -1,5 +1,6 @@
 import { questionsClosed } from "./current-actions";
 import { isoDateFromValue } from "./normalised-date";
+import { startsWithImperative } from "./imperatives";
 import { sanitiseText } from "./text-hygiene";
 import type { AnalysisReport, Citation, ComplianceItem, RedFlag, ScheduleItem } from "./types";
 
@@ -405,7 +406,7 @@ function actionForCompliance(
   if (item.id === "abn") return "Enter the ABN, and the ACN if the tenderer is a company, on the required tender form.";
   if (schedule) return actionForSchedule(schedule, requirement, status);
   if (item.findingClass === "post_award") return `Diary ${requirement} as a post-award obligation and assign it before commencement.`;
-  if (item.findingClass === "pre_award") return `Prepare ${requirement} for the pre-award check.`;
+  if (item.findingClass === "pre_award") return prefixedAction("Prepare", requirement, "for the pre-award check.");
   if (status === "optional") return `Include ${requirement} only if the tenderer chooses to offer it.`;
   if (status === "conditional") return prefixedAction("Complete", requirement, "only if the stated condition applies.");
   if (/complete the .+ field/i.test(item.detail)) return item.detail;
@@ -415,7 +416,7 @@ function actionForCompliance(
 function actionForSchedule(schedule: ScheduleItem, requirement: string, status: RegisterStatus): string {
   const fields = schedule.lineItems?.filter(Boolean) ?? [];
   if (fields.length) {
-    return `Complete ${requirement}, including ${fields.join(", ")}, and lodge it with the tender.`;
+    return prefixedAction("Complete", requirement, `including ${fields.join(", ")}, and lodge it with the tender.`);
   }
   if (status === "optional") return `Include ${requirement} only if the tenderer chooses to offer it.`;
   if (status === "conditional") return prefixedAction("Complete", requirement, "only if the stated condition applies.");
@@ -423,9 +424,10 @@ function actionForSchedule(schedule: ScheduleItem, requirement: string, status: 
 }
 
 function prefixedAction(verb: string, requirement: string, tail: string): string {
-  if (/^(complete|submit|acknowledge|lodge|attach|provide|return|confirm|obtain|prepare|diary|price|attend|enter|include|completed)\b/i.test(requirement.trim())) {
+  if (startsWithImperative(requirement) || /^[A-Z][a-z]+\s+\S+/.test(requirement.trim()) && startsWithImperative(requirement)) {
     return `${requirement} ${tail}`.trim();
   }
+  if (startsWithImperative(requirement)) return `${requirement} ${tail}`.trim();
   return `${verb} ${requirement} ${tail}`.trim();
 }
 

@@ -224,15 +224,6 @@ export function detectTimezone(text: string): DetectedTimezone {
     };
   }
 
-  if (waTender) {
-    return {
-      zone: "AWST",
-      label: "AWST assumed — verify",
-      note: "No timezone was stated. AWST assumed — verify, because the RFT appears to be a Western Australian tender.",
-      waTender: true,
-    };
-  }
-
   return {
     zone: null,
     label: "Unstated — verify local tender timezone",
@@ -365,7 +356,9 @@ function cleanTitle(value: string): string {
     .replace(/[·|]+/g, " ")
     .replace(/\s*(?:Deadline|Address for Delivery|Closing)\s*:.*$/i, "")
     .replace(/^(?:Request for Tender|Invitation to Tender|Invitation to Quote|Subcontract(?:or)? Invitation|Conditions of Tendering|Returnable Schedules)\s*[:\-]?\s*/i, "")
-    .replace(/\b(?:fictitious|fictional sample|for testing only|sample only|not a live tender)[^.]*\.?/gi, "")
+    .replace(/\b(?:fictitious|fictional sample|for testing only|for testing|sample only|not a live tender|not real|any resemblance)[^.]*\.?/gi, "")
+    .replace(/\bAll Organisations, Sites, Licence References, Contacts and Dates\b[^.]*\.?/gi, "")
+    .split(/(?<=\.)\s+/)[0]
     .replace(/^(?:FICTIONAL SAMPLE[^.]*\.?\s*)/i, "")
     .trim();
   return clipTitle(titleCase(cleaned));
@@ -379,11 +372,15 @@ function titleCase(value: string): string {
   }).replace(/^[a-z]/, (letter) => letter.toUpperCase());
 }
 
-function clipTitle(value: string): string {
+export function clipTitle(value: string): string {
   if (value.length <= 140) return value;
   const slice = value.slice(0, 139);
   const space = slice.lastIndexOf(" ");
-  return `${(space > 24 ? slice.slice(0, space) : slice).trim()}…`;
+  return `${(space > 12 ? slice.slice(0, space) : slice).trim()}…`;
+}
+
+export function finaliseTitle(value: string): string {
+  return cleanTitle(value);
 }
 
 function extractPrincipal(pages: PageText[], text: string): string {

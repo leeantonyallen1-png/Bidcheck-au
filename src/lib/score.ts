@@ -16,6 +16,7 @@ import {
 import { classifyReturnable } from "./llm-merge";
 import { shortTitle } from "./requirement-extract";
 import { parseAuDate, profileLiabilityMillions, type ParsedTender } from "./parser";
+import type { Citation } from "./types";
 import { BASELINE_OVERRIDE_SUMMARY, daysUntilClose, isBaselineOnlyOverride, summaryCounts } from "./report-facts";
 import {
   type AnalysisReport,
@@ -151,7 +152,21 @@ export function buildReport(options: {
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
   const cleaned = applyCurrentActions(repairReportCitations(reportWithoutActions, pages));
+  cleaned.dates = cleaned.dates.map((item) => {
+    const hasTime = Boolean(item.time) || /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(item.value);
+    return hasTime ? item : { ...item, timezone: null };
+  });
+  cleaned.compliance = cleaned.compliance.map((item) => verbatimCitation(item.citation, pages) ? item : { ...item, citation: item.citation ? { ...item.citation, excerpt: "" } : null });
+  cleaned.schedules = cleaned.schedules.map((item) => verbatimCitation(item.citation, pages) ? item : { ...item, citation: item.citation ? { ...item.citation, excerpt: "" } : null });
+  cleaned.redFlags = cleaned.redFlags.map((item) => verbatimCitation(item.citation, pages) ? item : { ...item, citation: item.citation ? { ...item.citation, excerpt: "" } : null });
   return sanitiseReportText(cleaned);
+}
+
+function verbatimCitation(citation: Citation | null | undefined, pages: PageText[]): boolean {
+  if (!citation?.excerpt?.trim()) return false;
+  const needle = citation.excerpt.replace(/\s+/g, " ").trim().toLowerCase();
+  if (needle.length < 8) return false;
+  return pages.some((page) => page.text.replace(/\s+/g, " ").toLowerCase().includes(needle.slice(0, Math.min(needle.length, 80))));
 }
 
 function reportId(fileName: string, reference: string | null): string {

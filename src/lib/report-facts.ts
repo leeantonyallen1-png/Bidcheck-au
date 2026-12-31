@@ -86,7 +86,8 @@ export function dateCardLabel(item: AnalysisReport["dates"][number]): string {
     : !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(base) && item.citation?.excerpt
       ? item.citation.excerpt.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? null
       : null;
-  const zoneToken = item.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;
+  const hasTime = Boolean(item.time) || /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(`${item.value} ${base}`);
+  const zoneToken = hasTime ? item.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null : null;
   const zone = zoneToken && !new RegExp(`\\b${zoneToken}\\b`, "i").test(base) ? zoneToken : null;
   return [base, time, zone].filter(Boolean).join(" · ");
 }

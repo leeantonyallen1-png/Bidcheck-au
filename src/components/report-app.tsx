@@ -728,7 +728,7 @@ export function ReportApp({
               </strong>
               <div className="nums">{report.preview ? "Available in the full report" : dateCardLabel(item)}</div>
               <div className="cite">
-                {item.timezone && !new RegExp(`\\b${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? "never"}\\b`, "i").test(dateCardLabel(item)) ? `${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? item.timezone} · ` : ""}
+                {item.time && item.timezone && !new RegExp(`\\b${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? "never"}\\b`, "i").test(dateCardLabel(item)) ? `${item.timezone.match(/\\b(AWST|ACST|ACDT|AEST|AEDT)\\b/i)?.[1] ?? item.timezone} · ` : ""}
                 {item.calendarNote ? `${item.calendarNote} · ` : ""}
                 {locked ? "Page citation locked" : citeLabel(item.citation, report)}
               </div>
