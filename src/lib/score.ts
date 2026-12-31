@@ -109,7 +109,10 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
       ? `RFT asks for Public Liability of $${needed} million. Attach a current certificate of currency showing at least that limit.`
       : "Public Liability is mentioned but no dollar limit was extracted. Check the insurance clause and attach a certificate of currency.";
     let findingClass = req.publicLiabilityStage;
-    if (needed != null) {
+    if (profile.profileUnknown) {
+      status = "check";
+      detail = "Your profile does not say whether Public Liability is held. Unknown cover is not treated as met.";
+    } else if (needed != null) {
       if (held >= needed) {
         status = "pass";
         detail = `PASS (self-reported): Profile meets $${needed}M — confirm current Certificate of Currency.`;
@@ -157,11 +160,13 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: `Workers Compensation (WA if working in WA)${limit}`,
         category: "Insurance",
         findingClass: profile.workersComp ? req.workersCompStage : "hard_blocker",
-        status: profile.workersComp ? "check" : "missing",
+        status: profile.profileUnknown ? "check" : profile.workersComp ? "check" : "missing",
         detail: profile.workersComp
           ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
+          : profile.profileUnknown
+            ? "Your profile does not say whether Workers Compensation is held. Unknown cover is not treated as met."
           : req.workersCompStage === "pre_award"
             ? `Zero baseline Workers' Compensation cover — while the RFT checks certificates before award, operating without any statutory Workers' Compensation is a commercial/statutory NO-GO for WA council tenders.${actNote}`
             : `Zero baseline Workers' Compensation cover is a commercial/statutory NO-GO for WA council tenders.${actNote}`,
@@ -170,7 +175,10 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     );
   }
 
-  if (req.professionalIndemnityMillions || req.piCitation) {
+  const piNotRequired =
+    req.professionalIndemnityMillions == null &&
+    /not required|not applicable|no professional indemnity/i.test(`${req.piCitation?.excerpt ?? ""}`);
+  if (!piNotRequired && (req.professionalIndemnityMillions || req.piCitation)) {
     const needed = req.professionalIndemnityMillions;
     const held = profilePiMillions(profile.professionalIndemnity);
     let status: ComplianceStatus = "check";
@@ -351,7 +359,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         status: profile.iso45001 ? "check" : req.iso45001Required ? "missing" : "check",
         detail: profile.iso45001
           ? "ISO 45001 is marked on your profile. Attach the current ISO 45001 certificate and WHS system summary."
-          : "A WHS system is expected. ISO 45001 is desirable on this RFT unless the clause makes it mandatory. Attach the WHS management system evidence requested in the schedules.",
+          : req.iso45001Required
+            ? "ISO 45001 is mandatory and is not marked on your profile. Attach the current certificate or treat this as a conformance gap."
+            : "A WHS system is expected. ISO 45001 is desirable on this RFT unless the clause makes it mandatory. Attach the WHS management system evidence requested in the schedules.",
         citation: req.iso45001Citation,
       }),
     );
@@ -460,7 +470,7 @@ export function withMissingInformation(items: ComplianceItem[], missing: Missing
       category: "Missing Information",
       findingClass: "pre_award",
       status: "check",
-      detail: `${missing.title}. ${missing.references.join(", ")} ${missing.references.length === 1 ? "is" : "are"} referenced but not supplied. This is not a pass.`,
+      detail: `${missing.title}. ${missing.references.join(", ")} ${missing.references.length === 1 ? "was" : "were"} referenced but not supplied. This is not a pass.`,
       citation: null,
     },
     ...items,
@@ -592,11 +602,15 @@ function scoreTender(
     );
   }
 
+  if (hardBlockers.length) {
+    reasons.unshift(...hardBlockers.slice(0, 3));
+  }
+
   if (hardBlockerOverride) {
     reasons.unshift(
       isBaselineOnlyOverride({ compliance, hardBlockerOverride })
         ? BASELINE_OVERRIDE_SUMMARY
-        : "NO-GO (Hard Blocker Override). A fatal lodgement gate is open, so this tender cannot be treated as CONDITIONAL or GO.",
+        : `NO-GO: a mandatory submission requirement cannot be met. ${hardBlockers[0] ?? ""}`.trim(),
     );
   } else if (missingDocuments) {
     reasons.unshift(`${INCOMPLETE_PACK_LABEL}. The assessment cannot be treated as complete while referenced pack documents are missing.`);

@@ -153,6 +153,7 @@ export async function loadCompanyProfile(userId: string): Promise<SavedCompanyPr
     certifications: row.profile_json?.certifications ?? "",
     standardExclusions: row.profile_json?.standardExclusions ?? "",
     capacity: row.profile_json?.capacity ?? "",
+    experience: row.profile_json?.experience ?? "",
   };
 }
 

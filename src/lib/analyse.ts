@@ -115,6 +115,7 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
     "builderRegistration",
     "highRiskWorkLicences",
     "siteVisitAttended",
+    "profileUnknown",
   ] as const) {
     if (typeof input[key] === "boolean") next[key] = input[key];
   }

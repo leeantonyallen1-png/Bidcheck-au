@@ -48,7 +48,7 @@ function SuccessInner() {
         const pending = await loadPendingPack();
         if (!pending) {
           setNeedsReupload(true);
-          setMessage("Payment is confirmed, but this browser no longer has the uploaded PDFs. Re-upload the same pack to open the full report.");
+          setMessage("Payment is confirmed. Upload your tender pack to open the full report.");
           return;
         }
         const form = new FormData();
@@ -89,7 +89,7 @@ function SuccessInner() {
           </div>
         ) : null}
         <Link className="btn btn-primary" href="/">
-          {needsReupload ? "Re-upload the tender pack" : "Return to BidCheck AU"}
+          {needsReupload ? "Upload your tender pack" : "Return to BidCheck AU"}
         </Link>
       </div>
     </div>

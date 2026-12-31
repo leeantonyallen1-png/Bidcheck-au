@@ -440,12 +440,12 @@ export function ReportApp({
 
       {report.hardBlockerOverride && report.hardBlockers?.length ? (
         <section className="card hard-blocker-banner" role="alert">
-          <h2>NO-GO (Hard Blocker Override)</h2>
+          <h2>NO-GO: a mandatory submission requirement cannot be met</h2>
           <p>
             {report.compliance.some((item) => isBaselineCoverGap(item)) &&
             report.compliance.filter((item) => item.findingClass === "hard_blocker" && item.status === "missing").every((item) => isBaselineCoverGap(item))
               ? "Commercial/statutory NO-GO override is active. Establish baseline Public Liability and WA statutory Workers' Compensation cover before proceeding — this RFT checks certificates before award, not at lodgement."
-              : "A fatal lodgement gate is open. This tender cannot be treated as CONDITIONAL or GO until every Hard Submission Blocker is resolved."}
+              : "A mandatory submission requirement cannot be met. Resolve each blocker below before treating this tender as ready to lodge."}
           </p>
           <ul className="reason-list">
             {report.hardBlockers.map((blocker) => (
@@ -477,7 +477,7 @@ export function ReportApp({
         <ScoreArc score={report.score} verdict={report.verdict} />
         <div>
           <span className={`badge ${report.verdict}`}>
-            {report.hardBlockerOverride ? "NO-GO (Hard Blocker Override)" : report.verdict}
+            {report.verdict}
           </span>
           {sampleLanding ? (
             <>

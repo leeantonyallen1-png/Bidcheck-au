@@ -125,10 +125,17 @@ export function parseTender(pages: PageText[]): ParsedTender {
 }
 
 export function addendumNumber(fileName?: string | null, text?: string): number {
-  const fromName = fileName?.match(/addend(?:um|a)[-_\s]*0*(\d+)/i);
+  const fromName = fileName?.match(/addend(?:um|a)[-_\s.]*(?:no\.?|number|#)?[-_\s.]*0*(\d+)/i);
   if (fromName) return Number(fromName[1]);
-  const heading = text?.match(/\bAddendum\s+0*(\d+)\b/i);
-  if (heading && /addendum/i.test((text ?? "").slice(0, 280))) return Number(heading[1]);
+  const titleLines = (text ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  for (const line of titleLines) {
+    const heading = line.match(/^addendum\s*(?:no\.?|number|#)?\s*0*(\d+)\b/i);
+    if (heading) return Number(heading[1]);
+  }
   return 0;
 }
 
@@ -138,7 +145,7 @@ function pageRank(page: PageText): number {
 
 function hasMissingAddendum(pages: PageText[]): boolean {
   const text = fullText(pages);
-  const referenced = [...text.matchAll(/\bAddendum\s+0*(\d+)\b/gi)].map((match) => Number(match[1]));
+  const referenced = [...text.matchAll(/\bAddendum\s*(?:No\.?|Number|#)?\s*0*(\d+)\b/gi)].map((match) => Number(match[1]));
   if (!referenced.length) return false;
   const present = new Set(pages.map((page) => addendumNumber(page.fileName, page.text)).filter((value) => value > 0));
   return referenced.some((number) => !present.has(number));
@@ -394,7 +401,9 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
     supersededValue: closingChoice?.superseded?.excerpt ? tidyDateValue(closingChoice.superseded.excerpt) : null,
     supersededCitation: closingChoice?.superseded ?? null,
     supersededBy: closingChoice?.supersededBy ?? null,
-    verificationWarning: warning,
+    verificationWarning: closingChoice?.conflict
+      ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+      : warning,
   });
 
   const briefingChoice = controllingDateCitation(pages, BRIEFING_PATTERNS);
@@ -419,18 +428,24 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
         : null,
       supersededCitation: briefingChoice?.superseded ?? null,
       supersededBy: briefingChoice?.supersededBy ?? null,
-      verificationWarning: warning,
+      verificationWarning: briefingChoice?.conflict
+        ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+        : warning,
     });
   }
 
-  const questions = findCitation(pages, [
+  const questionPatterns = [
     /no requests for information or clarification[^.\n]{0,120}/i,
     /later than\s+\d+\s+days prior to the Deadline[^.\n]{0,40}/i,
     /deadline for questions[^.\n]{0,100}/i,
+    /questions deadline[^.\n]{0,100}/i,
+    /revised (?:question|clarification) deadline[^.\n]{0,100}/i,
     /questions and requests for clarification[^.\n]{0,100}/i,
     /(?:RFI|clarification)s? (?:must be|close|deadline)[^.\n]{0,100}/i,
     /last date for questions[^.\n]{0,80}/i,
-  ]);
+  ];
+  const questionsChoice = controllingDateCitation(pages, questionPatterns);
+  const questions = questionsChoice?.citation ?? findCitation(pages, questionPatterns);
   if (questions) {
     items.push({
       id: "questions",
@@ -440,6 +455,14 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
       mandatory: false,
       citation: questions,
       calendarNote: calendarNoteFor(questions.excerpt),
+      supersededValue: questionsChoice?.superseded?.excerpt
+        ? applyCalendarCorrection(tidyDateValue(questionsChoice.superseded.excerpt))
+        : null,
+      supersededCitation: questionsChoice?.superseded ?? null,
+      supersededBy: questionsChoice?.supersededBy ?? null,
+      verificationWarning: questionsChoice?.conflict
+        ? "Conflicting dates in the base documents. Check the cover and the clause before relying on either date."
+        : warning,
     });
   }
 
@@ -469,7 +492,7 @@ function extractDates(pages: PageText[], timezone: string): DateItem[] {
 function controllingDateCitation(
   pages: PageText[],
   patterns: RegExp[],
-): { citation: Citation; superseded: Citation | null; supersededBy: string | null } | null {
+): { citation: Citation; superseded: Citation | null; supersededBy: string | null; conflict: boolean } | null {
   const ranked = [...pages].sort((a, b) => pageRank(b) - pageRank(a));
   const hits = patterns.flatMap((pattern) => findAllCitations(ranked, pattern, { skipToc: false }));
   const dated = hits
@@ -477,7 +500,7 @@ function controllingDateCitation(
     .filter((item) => parseAuDate(item.citation.excerpt));
   if (!dated.length) {
     const fallback = findBestDateCitation(pages, patterns);
-    return fallback ? { citation: fallback, superseded: null, supersededBy: null } : null;
+    return fallback ? { citation: fallback, superseded: null, supersededBy: null, conflict: false } : null;
   }
   dated.sort((a, b) => {
     const rankDelta =
@@ -495,19 +518,29 @@ function controllingDateCitation(
     return rank < winnerRank && itemDate !== null && (itemDate !== winnerDate || textDiffers);
   });
   const winnerRank = addendumNumber(winner.citation.fileName, winner.hit.pageText);
+  const baseDates = new Set(
+    dated
+      .filter((item) => addendumNumber(item.citation.fileName, item.hit.pageText) === 0)
+      .map((item) => parseAuDate(item.citation.excerpt)?.getTime())
+      .filter((value): value is number => value != null),
+  );
   return {
     citation: winner.citation,
     superseded: older?.citation ?? null,
     supersededBy: older && winnerRank > 0 ? `Addendum ${winnerRank}` : null,
+    conflict: winnerRank === 0 && baseDates.size > 1,
   };
 }
 
 function citationFromHit(hit: Citation & { index: number; pageText: string }): Citation {
   const sentence = sentenceAt(hit.pageText, hit.index);
+  const excerpt = sentence || hit.excerpt;
+  const clauseInExcerpt = excerpt.match(/Clause\s+\d+(?:\.\d+)?/i)?.[0] ?? null;
+  const clause = hit.clause && excerpt.toLowerCase().includes(hit.clause.toLowerCase()) ? hit.clause : clauseInExcerpt;
   return {
     page: hit.page,
-    clause: hit.clause,
-    excerpt: sentence || hit.excerpt,
+    clause,
+    excerpt,
     fileName: hit.fileName ?? null,
   };
 }
@@ -579,7 +612,6 @@ export function parseAuDate(value: string): Date | null {
 
 function extractRequirements(pages: PageText[], text: string): ExtractedRequirements {
   const operative = operativePages(pages);
-  const operativeText = fullText(operative);
   const ranked = controllingPages(operative);
   const plCitation = findCitation(ranked, [
     /public liability[^.\n]{0,80}/i,
@@ -612,7 +644,12 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
     /SCC\s*14\s+Induction/i,
     /project induction[^.\n]{0,60}/i,
   ]);
-  const abnCitation = findCitation(operative, [/\bABN\b[^.\n]{0,70}/i]);
+  const abnCitation =
+    findCitation(operative, [
+      /must (?:state|provide|include)[^.\n]{0,40}\bABN\b[^.\n]{0,40}/i,
+      /current ABN[^.\n]{0,50}/i,
+      /\bABN\b[^.\n]{0,40}(?:required|must|shall)/i,
+    ]) ?? abnRequirementCitation(operative);
   const buyLocalCitation = findCitation(operative, [/Buy Local[^.\n]{0,90}/i]);
   const regionalCitation = findCitation(operative, [
     /Regional Price Preference(?: Policy)?[^.\n]{0,100}/i,
@@ -621,14 +658,12 @@ function extractRequirements(pages: PageText[], text: string): ExtractedRequirem
   const whiteCardCitation = findCitation(operative, [/white card|construction induction[^.\n]{0,60}/i]);
 
   return {
-    publicLiabilityMillions: controllingInsuranceMillions(ranked, /public liability/i) ?? extractInsuranceMillions(operativeText, /public liability/i),
+    publicLiabilityMillions: coverLimitFromSentences(ranked, /public liability/i),
     publicLiabilityCitation: plCitation,
     workersComp: Boolean(wcCitation),
-    workersCompMillions: extractWorkersCompMillions(operative),
+    workersCompMillions: coverLimitFromSentences(ranked, /workers(?:'|’)?\s+compensation/i),
     workersCompCitation: wcCitation,
-    professionalIndemnityMillions:
-      controllingInsuranceMillions(ranked, /professional indemnity/i) ??
-      extractInsuranceMillions(operativeText, /professional indemnity/i),
+    professionalIndemnityMillions: coverLimitFromSentences(ranked, /professional indemnity/i),
     piCitation,
     electricalLicence: Boolean(elecCitation),
     electricalCitation: elecCitation,
@@ -718,11 +753,41 @@ function controllingPages(pages: PageText[]): PageText[] {
   );
 }
 
-function controllingInsuranceMillions(pages: PageText[], label: RegExp): number | null {
+function coverLimitFromSentences(pages: PageText[], label: RegExp): number | null {
   for (const page of pages) {
-    if (!label.test(page.text)) continue;
-    const amount = extractInsuranceMillions(page.text, label);
-    if (amount != null) return amount;
+    const parts = page.text.replace(/\s*\n\s*/g, " ").split(/(?<=\.)\s+/);
+    for (const part of parts) {
+      label.lastIndex = 0;
+      const found = label.exec(part);
+      if (!found || found.index === undefined) continue;
+      const tail = part.slice(found.index);
+      const nextCover = tail.slice(found[0].length).search(/public liability|professional indemnity|workers(?:'|’)?\s+compensation|contract works/i);
+      const window = nextCover >= 0 ? tail.slice(0, found[0].length + nextCover) : tail.slice(0, 120);
+      if (/not required|not applicable|no professional indemnity|is not required/i.test(window)) continue;
+      const million = window.match(/\$?\s?(\d+(?:\.\d+)?)\s*(?:million|m)\b/i);
+      if (million) return Number(million[1]);
+      const full = window.match(/\$\s?(\d{1,3}(?:,\d{3}){2,})/);
+      if (full) return Number(full[1].replace(/,/g, "")) / 1_000_000;
+    }
+  }
+  return null;
+}
+
+function abnRequirementCitation(pages: PageText[]): Citation | null {
+  for (const page of pages) {
+    const lines = page.text.split("\n");
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      if (index < 6 && /fictional sample|request for tender|principal:/i.test(line)) continue;
+      if (!/\bABN\b/.test(line)) continue;
+      if (/^\s*ABN\s+\d/.test(line) && !/must|required|shall|tenderer/i.test(line)) continue;
+      return {
+        page: page.page,
+        clause: line.match(/Clause\s+\d+(?:\.\d+)?/i)?.[0] ?? null,
+        excerpt: line.trim(),
+        fileName: page.fileName ?? null,
+      };
+    }
   }
   return null;
 }
@@ -733,24 +798,6 @@ function controllingSentence(pages: PageText[], pattern: RegExp): string | null 
     if (match?.index !== undefined) return sentenceAround(page.text, match.index);
   }
   return null;
-}
-
-function extractInsuranceMillions(text: string, label: RegExp): number | null {
-  const window = sliceAround(text, label, 220);
-  if (!window) return null;
-  const million = window.match(/\$?\s?(\d+(?:\.\d+)?)\s*(?:million|m)\b/i);
-  if (million) return Number(million[1]);
-  const full = window.match(/\$\s?(\d{1,3}(?:,\d{3}){2,})/);
-  if (full) return Number(full[1].replace(/,/g, "")) / 1_000_000;
-  const plain = window.match(/\$\s?(\d{7,9})\b/);
-  if (plain) return Number(plain[1]) / 1_000_000;
-  return null;
-}
-
-function sliceAround(text: string, label: RegExp, radius: number): string | null {
-  const match = label.exec(text);
-  if (!match || match.index === undefined) return null;
-  return text.slice(Math.max(0, match.index - 20), match.index + radius);
 }
 
 function extractSchedules(pages: PageText[]): ScheduleItem[] {
@@ -1036,17 +1083,6 @@ function findWorkersCompCitation(pages: PageText[]): Citation | null {
   return chosen
     ? { page: chosen.page, clause: chosen.clause, excerpt: chosen.excerpt, fileName: chosen.fileName ?? null }
     : null;
-}
-
-function extractWorkersCompMillions(pages: PageText[]): number | null {
-  for (const page of pages) {
-    const match = /workers(?:'|’)?\s+compensation/i.exec(page.text);
-    if (!match || match.index === undefined) continue;
-    const window = page.text.slice(match.index, match.index + 320);
-    const million = window.match(/\$?\s?(\d+(?:\.\d+)?)\s*(?:million|m)\b/i);
-    if (million) return Number(million[1]);
-  }
-  return null;
 }
 
 function firstActiveCitation(pages: PageText[], patterns: RegExp[]): Citation | null {

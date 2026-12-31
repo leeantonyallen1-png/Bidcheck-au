@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DecisionBriefPanel } from "@/components/decision-brief";
-import { CHALLENGE_PACKS, CHALLENGE_PRESETS, type ChallengePackId } from "@/lib/challenge-catalog";
+import { CHALLENGE_DEFAULTS, CHALLENGE_PACKS, CHALLENGE_PRESETS, type ChallengePackId } from "@/lib/challenge-catalog";
 import {
   actionChecklistRows,
   buildHandoffPdf,
@@ -17,7 +17,6 @@ import {
 } from "@/lib/handoff-exports";
 import { trackEvent } from "@/lib/analytics";
 import {
-  DEFAULT_PROFILE,
   FICTIONAL_SAMPLE_LABEL,
   type AnalysisReport,
   type Citation,
@@ -31,27 +30,25 @@ const TRADES: TradeType[] = ["civil", "electrical", "earthmoving", "plumbing", "
 const PL: InsuranceLevel[] = ["none", "10m", "20m", "50m"];
 const PI: PiLevel[] = ["none", "2m", "5m", "10m"];
 
-type Finding = {
-  id: string;
-  title: string;
-  detail: string;
-  citation: Citation | null;
-};
-
 export function ChallengeApp() {
   const [packId, setPackId] = useState<ChallengePackId>("civil-infrastructure");
-  const [profile, setProfile] = useState<CompanyProfile>(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState<CompanyProfile>(CHALLENGE_DEFAULTS["civil-infrastructure"]);
   const [expiries, setExpiries] = useState({ plExpiry: "", piExpiry: "", wcExpiry: "", electricalLicenceExpiry: "" });
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [viewer, setViewer] = useState<{ href: string; page: number; title: string } | null>(null);
+  const [viewer, setViewer] = useState<{ href: string; page: number; title: string; nonce: number } | null>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const pack = CHALLENGE_PACKS.find((item) => item.id === packId) ?? CHALLENGE_PACKS[0];
 
-  const findings = useMemo(() => (report ? collectFindings(report) : []), [report]);
+  useEffect(() => {
+    if (!viewer) return;
+    viewerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [viewer]);
 
   function choosePack(id: ChallengePackId) {
     setPackId(id);
+    setProfile(CHALLENGE_DEFAULTS[id]);
     setReport(null);
     setViewer(null);
     trackEvent("challenge_start", { path: "/challenge" });
@@ -63,7 +60,7 @@ export function ChallengeApp() {
   }
 
   function openDocument(href: string, title: string, page = 1) {
-    setViewer({ href, title, page });
+    setViewer({ href, title, page, nonce: Date.now() });
     trackEvent("challenge_doc_open", { path: "/challenge" });
   }
 
@@ -138,11 +135,15 @@ export function ChallengeApp() {
             ))}
           </ul>
           {viewer ? (
-            <div className="challenge-viewer">
+            <div className="challenge-viewer" ref={viewerRef}>
               <p>
                 {viewer.title} · page {viewer.page}
               </p>
-              <iframe title={`${viewer.title} page ${viewer.page}`} src={`${viewer.href}#page=${viewer.page}`} />
+              <iframe
+                key={`${viewer.href}-${viewer.page}-${viewer.nonce}`}
+                title={`${viewer.title} page ${viewer.page}`}
+                src={`${viewer.href}#page=${viewer.page}&zoom=page-width`}
+              />
             </div>
           ) : (
             <p className="muted">Open a document to read it here with page numbers.</p>
@@ -247,13 +248,19 @@ export function ChallengeApp() {
               />
               High-risk work licences
             </label>
-            <label className="check-line">
-              <input
-                type="checkbox"
-                checked={Boolean(profile.siteVisitAttended)}
-                onChange={(event) => updateProfile({ ...profile, siteVisitAttended: event.target.checked })}
-              />
-              Attended the mandatory site visit
+            <label>
+              Mandatory site visit attended
+              <select
+                value={profile.siteVisitStatus ?? (profile.siteVisitAttended ? "yes" : "unknown")}
+                onChange={(event) => {
+                  const siteVisitStatus = event.target.value as "yes" | "no" | "unknown";
+                  updateProfile({ ...profile, siteVisitStatus, siteVisitAttended: siteVisitStatus === "yes" });
+                }}
+              >
+                <option value="unknown">Unknown</option>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+              </select>
             </label>
             <label>
               Public liability expiry
@@ -305,55 +312,27 @@ export function ChallengeApp() {
           <p className="muted">
             Decision support only. Verify every finding against the original PDF before you price or lodge.
           </p>
-          <ul>
-            {report.reasons.slice(0, 6).map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
           {report.briefing ? <p>{report.briefing.summary}</p> : null}
           <DecisionBriefPanel report={report} onJump={jumpTo} />
           <div className="action-group">
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(prioritisedMatrixRows(report)), "challenge-matrix.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(prioritisedMatrixRows(report)), `${packId}-matrix.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Compliance matrix CSV
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadBytes(matrixXlsx(report), "challenge-matrix.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadBytes(matrixXlsx(report), `${packId}-matrix.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Compliance matrix XLSX
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(actionChecklistRows(report)), "challenge-actions.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(actionChecklistRows(report)), `${packId}-actions.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Action checklist
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(commercialRiskRows(report)), "challenge-risks.csv", "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(commercialRiskRows(report)), `${packId}-risks.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Commercial risks
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(handoffCalendar(report), "challenge-dates.ics", "text/calendar"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(handoffCalendar(report), `${packId}-dates.ics`, "text/calendar"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Key dates (.ics)
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, "challenge-handoff.pdf", "application/pdf")); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, `${packId}-handoff.pdf`, "application/pdf")); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Handoff PDF
             </button>
-          </div>
-          <div className="finding-list">
-            {findings.map((finding) => (
-              <article key={finding.id} className="finding-card">
-                <h3>{finding.title}</h3>
-                <p>{finding.detail}</p>
-                {finding.citation ? (
-                  <p className="citation">
-                    {finding.citation.fileName ?? "Document"} · page {finding.citation.page ?? "?"}
-                    {finding.citation.clause ? ` · ${finding.citation.clause}` : ""}
-                    <br />
-                    “{finding.citation.excerpt}”
-                  </p>
-                ) : (
-                  <p className="citation">No source page was extracted. Check the pack manually.</p>
-                )}
-                {finding.citation?.fileName ? (
-                  <button type="button" onClick={() => jumpTo(finding.citation)}>
-                    Jump to source
-                  </button>
-                ) : null}
-              </article>
-            ))}
           </div>
           <p>
             <Link
@@ -369,39 +348,3 @@ export function ChallengeApp() {
   );
 }
 
-function collectFindings(report: AnalysisReport): Finding[] {
-  const rows: Finding[] = [];
-  for (const item of report.dates) {
-    rows.push({
-      id: `date-${item.id}`,
-      title: item.label,
-      detail: item.supersededBy ? `${item.value}. Superseded by ${item.supersededBy}.` : item.value,
-      citation: item.citation,
-    });
-  }
-  for (const item of report.compliance) {
-    rows.push({
-      id: `comp-${item.id}`,
-      title: `${item.requirement} · ${item.status}`,
-      detail: item.detail,
-      citation: item.citation,
-    });
-  }
-  for (const item of report.redFlags) {
-    rows.push({
-      id: `flag-${item.id}`,
-      title: item.title,
-      detail: item.detail,
-      citation: item.citation,
-    });
-  }
-  if (report.missingDocuments) {
-    rows.push({
-      id: "missing",
-      title: report.missingDocuments.title,
-      detail: `${report.missingDocuments.detail} ${report.missingDocuments.references.join(", ")}`,
-      citation: null,
-    });
-  }
-  return rows;
-}

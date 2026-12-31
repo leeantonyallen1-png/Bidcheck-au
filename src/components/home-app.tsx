@@ -112,12 +112,12 @@ export function HomeApp() {
     fetch("/api/auth/me")
       .then((response) => response.json())
       .then((data: { signedIn?: boolean; analysisProfile?: CompanyProfile; profile?: { plLimit?: string } }) => {
-        const account = data.signedIn && data.analysisProfile ? data.analysisProfile : null;
+        const account = data.signedIn && data.analysisProfile && !data.analysisProfile.profileUnknown ? data.analysisProfile : null;
         setSignedIn(Boolean(data.signedIn));
         setAccountProfile(account);
         const resolved = resolveBrowserProfile(Boolean(data.signedIn), account);
-        setProfile(resolved.profile);
-        setProfileSource(resolved.source);
+        setProfile(account || resolved.source !== "default" ? resolved.profile : { ...resolved.profile, profileUnknown: Boolean(data.signedIn) });
+        setProfileSource(account ? resolved.source : data.signedIn ? "default" : resolved.source);
       })
       .catch(() => undefined);
     fetch("/api/status")
@@ -332,9 +332,11 @@ export function HomeApp() {
                 Try the free Tender Risk Challenge
               </Link>
             </p>
+            {status?.entitled ? null : (
             <p className="price-privacy-strip hero-strip">
               Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored
             </p>
+            )}
             <ul className="trust-list">
               <li>
                 <ShieldCheck size={18} strokeWidth={1.75} />
@@ -416,7 +418,7 @@ export function HomeApp() {
                 aria-expanded={profileOpen}
               >
                 <span>
-                  <strong className="profile-source">{profileSourceLabel(profileSource)}</strong>
+                  <strong className="profile-source">{signedIn && profileSource === "default" ? "No saved profile yet" : profileSourceLabel(profileSource)}</strong>
                   {" · "}
                   {profileSummary(profile)}
                 </span>
@@ -537,9 +539,11 @@ export function HomeApp() {
                 Try free sample
               </Link>
             </div>
+            {status?.entitled ? null : (
             <p className="price-privacy-strip">
               Free sample & score preview on upload · Unlock full brief for A$79 single tender or A$99/mo (AUD, no GST) · PDFs never stored
             </p>
+            )}
             {busy ? (
               <div className="loading" role="status">
                 <span className="spinner" aria-hidden="true" />

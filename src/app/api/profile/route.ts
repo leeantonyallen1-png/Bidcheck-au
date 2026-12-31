@@ -107,6 +107,7 @@ function sanitizeCompanyProfile(input: Partial<SavedCompanyProfile> | null): Sav
     certifications: String(next.certifications ?? "").slice(0, 400),
     standardExclusions: String(next.standardExclusions ?? "").slice(0, 400),
     capacity: String(next.capacity ?? "").slice(0, 200),
+    experience: String(next.experience ?? "").slice(0, 400),
   };
 }
 

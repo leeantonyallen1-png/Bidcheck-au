@@ -25,7 +25,9 @@ export type CompanyProfile = {
   builderRegistration: boolean;
   highRiskWorkLicences?: boolean;
   siteVisitAttended?: boolean;
+  siteVisitStatus?: "yes" | "no" | "unknown";
   prequalifications?: string;
+  profileUnknown?: boolean;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";

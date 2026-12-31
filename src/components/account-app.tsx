@@ -310,7 +310,9 @@ export function AccountApp() {
               </RegisterBlock>
               <label>Certifications<input value={profile.certifications} onChange={(event) => setProfile({ ...profile, certifications: event.target.value })} /></label>
               <label>Standard exclusions<textarea value={profile.standardExclusions} onChange={(event) => setProfile({ ...profile, standardExclusions: event.target.value })} /></label>
-              <label>Capacity<input value={profile.capacity} onChange={(event) => setProfile({ ...profile, capacity: event.target.value })} /></label>
+              <label>Capacity<input value={profile.capacity} onChange={(event) => setProfile({ ...profile, capacity: event.target.value })} placeholder="Plant, crew size or annual turnover" /></label>
+              <label>Experience and competencies<textarea value={profile.experience} onChange={(event) => setProfile({ ...profile, experience: event.target.value })} placeholder="Relevant contracts, competencies and exclusions" /></label>
+              <p className="muted">Leave a field blank if you do not know it yet. Blank insurance or licence fields are treated as unknown, not as held.</p>
               <label className="check-line"><input type="checkbox" checked={profile.iso9001} onChange={(event) => setProfile({ ...profile, iso9001: event.target.checked })} /> ISO 9001</label>
               <label className="check-line"><input type="checkbox" checked={profile.iso45001} onChange={(event) => setProfile({ ...profile, iso45001: event.target.checked })} /> ISO 45001</label>
               <label className="check-line"><input type="checkbox" checked={profile.iso14001} onChange={(event) => setProfile({ ...profile, iso14001: event.target.checked })} /> ISO 14001</label>

@@ -1,8 +1,9 @@
 import { fullText } from "./citations";
+import { addendumNumber } from "./parser";
 import type { MissingDocumentWarning, PageText } from "./types";
 
 const REFERENCE_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
-  { label: "Addendum", pattern: /\bAddend(?:um|a)\s*(?:No\.?|Number|#)?\s*\d+/gi },
+  { label: "Addendum", pattern: /\bAddendum\s*(?:No\.?|Number|#)?\s*0*\d+/gi },
   { label: "Volume 2", pattern: /\bVolume\s*(?:2|II|Two)\b/gi },
   { label: "Part B — Returnable Schedules", pattern: /\bPart\s*B\b[^.\n]{0,40}Returnable Schedules/gi },
   { label: "Separate Pricing Schedule", pattern: /\bSeparate Pricing Schedule\b/gi },
@@ -22,14 +23,25 @@ export function detectMissingDocuments(
   for (const item of REFERENCE_PATTERNS) {
     const matches = text.match(item.pattern) ?? [];
     for (const match of matches) {
-      const cleaned = match.replace(/\s+/g, " ").trim();
-      if (!references.includes(cleaned)) references.push(cleaned);
+      const addendum = match.match(/(\d+)/);
+      const cleaned = item.label === "Addendum" && addendum ? `Addendum ${Number(addendum[1])}` : match.replace(/\s+/g, " ").trim();
+      if (!references.some((existing) => existing.toLowerCase() === cleaned.toLowerCase())) references.push(cleaned);
     }
   }
 
   if (!references.length) return null;
 
+  const presentAddenda = new Set(
+    pages.map((page) => addendumNumber(page.fileName, page.text)).filter((value) => value > 0),
+  );
+  for (const name of fileNames) {
+    const number = addendumNumber(name, "");
+    if (number > 0) presentAddenda.add(number);
+  }
+
   const unmatched = references.filter((reference) => {
+    const addendum = reference.match(/^Addendum\s+(\d+)$/i);
+    if (addendum) return !presentAddenda.has(Number(addendum[1]));
     const token = reference.toLowerCase().replace(/[^a-z0-9]+/g, "");
     return !uploaded.some((name) => name.replace(/[^a-z0-9]+/g, "").includes(token) || token.includes(name.replace(/[^a-z0-9]+/g, "").slice(0, 12)));
   });

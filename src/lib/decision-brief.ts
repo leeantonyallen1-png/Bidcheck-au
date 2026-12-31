@@ -70,7 +70,8 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
       report.compliance.find((item) => reason.includes(item.requirement))?.citation ??
       report.redFlags.find((item) => reason.includes(item.title))?.citation ??
       ( /closing|close/i.test(reason) ? report.dates.find((item) => item.id === "closing")?.citation ?? null : null);
-    return toItem(`reason-${index}`, "Reason", reason, report.verdict, citation, citation ? "verified" : "manual");
+    const blocker = report.hardBlockers.some((item) => reason.includes(item) || item.includes(reason));
+    return toItem(`reason-${index}`, blocker ? "Blocking reason" : "Reason", reason, blocker ? "NO-GO" : "Check", citation, citation ? "verified" : "manual");
   });
 
   let verdict = report.verdict;

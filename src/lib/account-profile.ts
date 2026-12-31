@@ -27,6 +27,7 @@ export type SavedCompanyProfile = {
   certifications: string;
   standardExclusions: string;
   capacity: string;
+  experience: string;
 };
 
 export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
@@ -36,11 +37,11 @@ export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
   trade: "civil",
   waBased: true,
   state: "WA",
-  plLimit: "20m",
+  plLimit: "none",
   plExpiry: "",
   piLimit: "none",
   piExpiry: "",
-  workersComp: true,
+  workersComp: false,
   wcExpiry: "",
   plantLimit: "",
   iso9001: false,
@@ -54,7 +55,12 @@ export const EMPTY_COMPANY_PROFILE: SavedCompanyProfile = {
   certifications: "",
   standardExclusions: "",
   capacity: "",
+  experience: "",
 };
+
+export function companyProfileIsEmpty(profile: SavedCompanyProfile): boolean {
+  return !profile.companyName.trim() && !profile.abn.trim() && profile.plLimit === "none" && !profile.workersComp && profile.licences.length === 0;
+}
 
 export function companyProfileToAnalysis(profile: SavedCompanyProfile, today = new Date().toISOString().slice(0, 10)): CompanyProfile {
   const expired = (value: string) => Boolean(value && value < today);
@@ -73,6 +79,7 @@ export function companyProfileToAnalysis(profile: SavedCompanyProfile, today = n
     electricalLicence: licenceHeld(/electrical/i),
     highRiskWorkLicences: licenceHeld(/high-risk|scaffold|dogging|rigging/i),
     prequalifications: prequalificationText(profile),
+    profileUnknown: companyProfileIsEmpty(profile),
   };
 }
 

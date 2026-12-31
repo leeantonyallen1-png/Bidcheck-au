@@ -60,6 +60,27 @@ export const CHALLENGE_PACKS: ChallengePack[] = [
   },
 ];
 
+export const CHALLENGE_DEFAULTS: Record<ChallengePackId, CompanyProfile> = {
+  "civil-infrastructure": DEFAULT_PROFILE,
+  "mining-services": {
+    ...DEFAULT_PROFILE,
+    tradeType: "other",
+    publicLiability: "20m",
+    professionalIndemnity: "none",
+    workersComp: true,
+    iso45001: false,
+    siteVisitAttended: false,
+  },
+  "industrial-maintenance": {
+    ...DEFAULT_PROFILE,
+    tradeType: "electrical",
+    electricalLicence: true,
+    highRiskWorkLicences: false,
+    iso9001: false,
+    iso45001: false,
+  },
+};
+
 export const CHALLENGE_PRESETS: Array<{ id: string; label: string; profile: CompanyProfile }> = [
   { id: "default", label: "Default civil WA profile", profile: DEFAULT_PROFILE },
   {
