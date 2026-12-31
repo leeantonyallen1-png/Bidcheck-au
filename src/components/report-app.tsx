@@ -865,7 +865,7 @@ export function ReportApp({
           <h2>Capability and experience evidence</h2>
           <p>
             This RFT asks for capability or experience material. Anaxa Capability Statements are
-            fixed-price and delivered in 5–7 business days, at A$1,500 Founding Client Offer (first 3 clients) / A$1,750 standard · No GST charged.
+            fixed-price and delivered in 5–7 business days, at A$995 Founding Client Offer (first 3 clients) / A$1,250 standard · No GST charged.
           </p>
           <div className="anaxa-actions">
             <a

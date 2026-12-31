@@ -520,8 +520,8 @@ export default function WaRftComplianceChecklistPage() {
           <p>
             Some RFTs ask for a capability statement or experience evidence as part of the submission. Anaxa writes
             fixed-price capability statements for WA civil, earthmoving, electrical, trade and engineering
-            subcontractors, delivered in 5–7 business days from complete client inputs, at A$1,500 Founding Client Offer
-            (first 3 clients) / A$1,750 standard · No GST charged.
+            subcontractors, delivered in 5–7 business days from complete client inputs, at A$995 Founding Client Offer
+            (first 3 clients) / A$1,250 standard · No GST charged.
           </p>
           <p>
             A capability statement supports a submission. It is not formal prequalification, Main Roads WA or WALGA
