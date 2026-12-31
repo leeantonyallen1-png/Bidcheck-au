@@ -58,13 +58,13 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   const extra: string[] = [];
   if ((report.unreadPages ?? []).length) {
     extra.push("", "Unread pages");
-    (report.unreadPages ?? []).forEach((item) => extra.push(item));
+    (report.unreadPages ?? []).forEach((item) => extra.push(csvCell(item)));
   }
   if (report.incompletePack || report.missingDocuments) {
     extra.push("", "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS");
     if (report.missingDocuments) {
       extra.push(report.missingDocuments.detail);
-      report.missingDocuments.references.forEach((reference) => extra.push(reference));
+      report.missingDocuments.references.forEach((reference) => extra.push(csvCell(reference)));
     }
   }
   if (report.hardBlockers?.length) {
@@ -75,7 +75,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
         ? "Commercial / statutory NO-GO"
         : "Hard submission blockers",
     );
-    report.hardBlockers.forEach((blocker) => extra.push(blocker));
+    report.hardBlockers.forEach((blocker) => extra.push(csvCell(blocker)));
   }
   const closing = report.dates.find((item) => item.id === "closing");
   if (closing) {
@@ -93,7 +93,8 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
 }
 
 function csvCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  const flattened = value.replace(/\r\n|\n|\r/g, " ");
+  const safe = /^[=+\-@]/.test(flattened) ? `'${flattened}` : flattened;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 

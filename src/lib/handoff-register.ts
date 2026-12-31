@@ -1,15 +1,26 @@
 import { questionsClosed } from "./current-actions";
 import { isoDateFromValue } from "./normalised-date";
+import { sanitiseText } from "./text-hygiene";
 import type { AnalysisReport, Citation, ComplianceItem, RedFlag, ScheduleItem } from "./types";
 
 export type RegisterStatus =
   | "missing"
+  | "required"
   | "to confirm"
+  | "Met per profile: attach evidence"
   | "profile meets, evidence to attach"
   | "optional"
   | "conditional"
   | "historical"
   | "superseded";
+
+export type InformationItem = {
+  id: string;
+  category: string;
+  requirement: string;
+  detail: string;
+  source: string;
+};
 
 export type ActionRegisterRow = {
   id: string;
@@ -34,9 +45,18 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
   const rows: ActionRegisterRow[] = [];
   const used = new Set<string>();
 
+  const formFields = report.compliance.filter((item) => item.id.startsWith("field-"));
   for (const item of report.compliance) {
+    if (item.findingClass === "post_award" || item.id.startsWith("field-")) continue;
     const schedule = matchingSchedule(report.schedules, item.requirement);
-    rows.push(complianceRow(report, item, schedule));
+    const row = complianceRow(report, item, schedule);
+    const fields = fieldsFor(formFields, row.requirement, schedule?.name);
+    if (fields.length) {
+      row.finding = sanitiseText(`${row.finding} Fields to complete: ${fields.map((field) => field.requirement).join("; ")}.`);
+      row.action = sanitiseText(`Complete and sign ${schedule?.name ?? row.requirement}, including ${fields.map((field) => field.requirement.replace(/^Complete the /i, "").replace(/ field on .+$/i, "")).join(", ")}.`);
+      row.evidenceQuote = sanitiseText(`${row.evidenceQuote} ${fields.map((field) => field.citation?.excerpt ?? field.requirement).join(" ")}`);
+    }
+    rows.push(row);
     used.add(item.id);
     if (schedule) used.add(schedule.id);
   }
@@ -58,78 +78,82 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
 
   const briefing = report.dates.find((date) => date.id === "briefing");
   if (briefing?.mandatory && !rows.some((row) => /attendance|briefing|site visit/i.test(row.requirement))) {
-    const passed = datePassed(briefing.value, report);
     const attended = Boolean(report.siteVisitAttended);
-    rows.push(finishRow(report, {
-      id: "site-attendance",
-      priority: passed && !attended ? 1 : 2,
-      category: "Mandatory Submission Requirements",
-      requirement: "Mandatory site briefing attendance",
-      status: "to confirm",
-      citation: briefing.citation,
-      sources: sourceLabel(briefing.citation),
-      finding: attended
-        ? "Profile says attended; retain attendance evidence. Reported complete pending confirmation."
-        : `Mandatory briefing attendance is required on ${briefing.value}.`,
-      action: attended
-        ? "Profile says attended; retain attendance evidence."
-        : passed
-          ? "Confirm site attendance; attendance is not recorded, and retain attendance evidence."
-          : "Attend the mandatory site briefing and retain attendance evidence.",
-      owner: "operations/project manager",
-      due: passed ? `historical — ${briefing.value}` : dateDue(briefing),
-    }));
-    rows.push(finishRow(report, {
-      id: "attendance-evidence",
-      priority: 2,
-      category: "Mandatory Submission Requirements",
-      requirement: "Site attendance evidence",
-      status: "to confirm",
-      citation: briefing.citation,
-      sources: sourceLabel(briefing.citation),
-      finding: "Retain attendance evidence for the mandatory briefing.",
-      action: "Retain attendance evidence for the mandatory site briefing.",
-      owner: "operations/project manager",
-      due: closingDue(report),
-    }));
-  }
-
-  for (const date of report.dates) {
-    rows.push(dateRow(report, date));
-    if (date.supersededValue) {
+    const passed = datePassed(briefing.value, report);
+    if (!passed || attended) {
       rows.push(finishRow(report, {
-        id: `date-${date.id}-superseded`,
-        priority: 5,
-        category: "Key date",
-        requirement: `${date.label} superseded value`,
-        status: "superseded",
-        citation: date.supersededCitation ?? date.citation,
-        sources: sourceLabel(date.supersededCitation ?? date.citation),
-        finding: `The earlier ${date.label.toLowerCase()} ${date.supersededValue} no longer applies.`,
-        action: `Do not diary the superseded ${date.label.toLowerCase()} ${date.supersededValue}.`,
-        owner: "admin",
-        due: `superseded — ${date.supersededValue}`,
+        id: "site-attendance",
+        priority: 2,
+        category: "Mandatory Submission Requirements",
+        requirement: "Mandatory site briefing attendance",
+        status: attended ? "Met per profile: attach evidence" : "required",
+        citation: briefing.citation,
+        sources: sourceLabel(briefing.citation),
+        finding: attended
+          ? "Met per profile: attach evidence of attendance at the mandatory briefing."
+          : `Mandatory briefing attendance is required on ${briefing.value}.`,
+        action: attended
+          ? "Attach the briefing attendance evidence and retain attendance evidence."
+          : "Attend the mandatory site briefing and retain attendance evidence.",
+        owner: "operations/project manager",
+        due: passed ? closingDue(report) : dateDue(briefing),
       }));
     }
   }
 
-  for (const item of report.evaluationCriteria ?? []) {
+  const closing = report.dates.find((date) => date.id === "closing");
+  if (closing && !datePassed(closing.value, report)) {
     rows.push(finishRow(report, {
-      id: item.id,
-      priority: 4,
-      category: "Evaluation criteria",
-      requirement: item.criterion,
-      status: "to confirm",
-      citation: item.citation,
-      sources: sourceLabel(item.citation),
-      finding: `${item.weighting}${item.supersededBy ? ` · weighting updated by ${item.supersededBy}` : ""}`,
-      action: `Address the ${item.criterion} criterion in the tender response.`,
-      owner: "estimator",
-      due: workedBackDue(report, 2),
+      id: "date-closing",
+      priority: 2,
+      category: "Key date",
+      requirement: "Tender closing",
+      status: "required",
+      citation: closing.citation,
+      sources: sourceLabel(closing.citation),
+      finding: `Tender closing is ${closing.value}.`,
+      action: `Lodge the tender by ${closing.value}.`,
+      owner: "admin",
+      due: dateDue(closing),
     }));
   }
 
-  return rows.sort(compareRows);
+  return mergeDuplicateRows(rows).sort(compareRows);
+}
+
+export function buildInformationItems(report: AnalysisReport): InformationItem[] {
+  if (report.preview) return [];
+  const items: InformationItem[] = [];
+  for (const item of report.compliance.filter((row) => row.findingClass === "post_award")) {
+    items.push({
+      id: item.id,
+      category: "Post-award",
+      requirement: item.requirement,
+      detail: item.detail,
+      source: sourceLabel(item.citation),
+    });
+  }
+  for (const date of report.dates) {
+    if (datePassed(date.value, report) || date.supersededValue) {
+      items.push({
+        id: `date-${date.id}`,
+        category: date.supersededValue ? "Superseded date" : "Historical date",
+        requirement: date.label,
+        detail: date.supersededValue ? `${date.label} is ${date.value}. The earlier value ${date.supersededValue} no longer applies.` : `${date.label} on ${date.value} has passed.`,
+        source: sourceLabel(date.citation),
+      });
+    }
+  }
+  for (const item of report.evaluationCriteria ?? []) {
+    items.push({
+      id: item.id,
+      category: "Evaluation criteria",
+      requirement: item.criterion,
+      detail: `${item.weighting}${item.supersededBy ? ` · weighting updated by ${item.supersededBy}` : ""}`,
+      source: sourceLabel(item.citation),
+    });
+  }
+  return items;
 }
 
 export function registerMatrixRows(report: AnalysisReport): string[][] {
@@ -244,30 +268,6 @@ function riskRow(report: AnalysisReport, flag: RedFlag): ActionRegisterRow {
   });
 }
 
-function dateRow(report: AnalysisReport, date: AnalysisReport["dates"][number]): ActionRegisterRow {
-  const passed = datePassed(date.value, report);
-  const superseded = false;
-  const status: RegisterStatus = passed ? "historical" : "to confirm";
-  const requirement = date.label;
-  return finishRow(report, {
-    id: `date-${date.id}`,
-    priority: superseded || passed ? 5 : date.id === "closing" ? 2 : 4,
-    category: "Key date",
-    requirement,
-    status,
-    citation: date.citation,
-    sources: joinSources(sourceLabel(date.citation), date.supersededCitation ? sourceLabel(date.supersededCitation) : ""),
-    finding: date.supersededValue
-      ? `${date.label} is ${date.value}. The earlier value ${date.supersededValue} no longer applies.`
-      : `${date.label} is ${date.value}.`,
-    action: passed
-      ? `Record that ${date.label.toLowerCase()} on ${date.value} has passed.`
-      : `Diary ${date.label.toLowerCase()} for ${date.value}${date.timezone ? ` ${date.timezone}` : ""}.`,
-    owner: "admin",
-    due: passed ? `historical — ${date.value}` : dateDue(date),
-  });
-}
-
 function finishRow(
   report: AnalysisReport,
   input: {
@@ -289,17 +289,17 @@ function finishRow(
     id: input.id,
     priority: input.priority,
     category: input.category,
-    requirement: input.requirement,
+    requirement: sanitiseText(input.requirement),
     status: input.status,
-    evidenceQuote: citation?.excerpt?.trim() || "No verbatim quote extracted. Confirm against the original document.",
+    evidenceQuote: sanitiseText(citation?.excerpt?.trim() || "No verbatim quote extracted. Confirm against the original document."),
     document: citation?.fileName ?? report.fileName,
     page: citation?.page ? String(citation.page) : "",
     clause: citation?.clause?.trim() || (citation?.page === 1 ? "Cover page" : ""),
     sources: input.sources || sourceLabel(citation),
-    finding: input.finding,
-    action: input.action,
+    finding: sanitiseText(input.finding),
+    action: sanitiseText(input.action),
     owner: input.owner,
-    due: input.due,
+    due: sanitiseText(input.due || closingDue(report)),
     dueSort: isoDateFromValue(input.due) ?? "9999-99-99",
   };
 }
@@ -313,24 +313,26 @@ function compareRows(left: ActionRegisterRow, right: ActionRegisterRow): number 
 function statusForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined): RegisterStatus {
   if (schedule?.requiredStatus === "optional" || item.findingClass === "desirable") return "optional";
   if (schedule?.requiredStatus === "conditional" || item.condition) return "conditional";
-  if (item.attendanceReported) return "to confirm";
-  if (item.coverageComparison === "meets" || /profile says current|profile meets/i.test(item.detail)) {
-    return "profile meets, evidence to attach";
+  if (item.attendanceReported || item.coverageComparison === "meets" || /profile says current|profile meets|marked on your profile/i.test(item.detail)) {
+    return "Met per profile: attach evidence";
   }
   if (item.status === "missing" || item.findingClass === "missing_information") return "missing";
-  if (item.status === "pass" && item.evidenceState === "verified" && !/certificate|evidence/i.test(item.detail)) return "to confirm";
-  if (item.status === "pass") return "to confirm";
+  if (schedule?.requiredStatus === "required" || item.findingClass === "hard_blocker") return "required";
   return "to confirm";
 }
 
 function statusForSchedule(schedule: ScheduleItem): RegisterStatus {
   if (schedule.requiredStatus === "optional") return "optional";
   if (schedule.requiredStatus === "conditional" || !schedule.required) return "conditional";
-  return "to confirm";
+  if (/subcontract/i.test(schedule.name) && /if (?:the tenderer )?(?:subcontracts|proposes subcontractors|uses subcontractors)|if applicable/i.test(`${schedule.name} ${schedule.description ?? ""} ${schedule.citation?.excerpt ?? ""}`)) {
+    return "conditional";
+  }
+  return "required";
 }
 
 function priorityForCompliance(item: ComplianceItem, schedule: ScheduleItem | undefined, status: RegisterStatus): number {
   if (status === "optional" || status === "conditional") return 5;
+  if (status === "Met per profile: attach evidence") return 2;
   if (item.findingClass === "hard_blocker" || item.findingClass === "missing_information" || item.status === "missing") return 1;
   if (schedule?.requiredStatus === "required") return 2;
   if (item.findingClass === "commercial") return 3;
@@ -371,7 +373,13 @@ function actionForCompliance(
   if (item.findingClass === "missing_information" || /not read|unread/i.test(requirement)) {
     if (/not read|unread/i.test(requirement)) return `Open ${requirement} and extract any requirement that was not read.`;
     if (/portal/i.test(requirement)) return "Check the issuing portal for notices and addenda that were not in the uploaded pack.";
+    if (questionsClosed(report)) {
+      return `Rely on the documents as they stand for ${requirement}, and record the pricing assumption or qualification used.`;
+    }
     return `Obtain ${requirement} before pricing. If it cannot be obtained, record the pricing assumption used for ${requirement}.`;
+  }
+  if (status === "Met per profile: attach evidence") {
+    return `Attach the evidence for ${requirement}.`;
   }
   if (/certificate|public liability|workers compensation|professional indemnity|motor vehicle/i.test(requirement)) {
     return `Attach the current certificate of currency for ${requirement}.`;
@@ -433,14 +441,14 @@ function dueForCompliance(
   status: RegisterStatus,
 ): string {
   if (status === "optional" || status === "conditional") return optionalDue(report);
-  if (item.kind === "site_attendance" && item.attendanceReported) {
+  if (item.kind === "site_attendance" || /briefing|site visit/i.test(item.requirement)) {
     const briefing = report.dates.find((date) => date.id === "briefing");
-    return briefing ? `historical — ${briefing.value}` : "historical";
+    if (briefing && !datePassed(briefing.value, report)) return dateDue(briefing);
   }
-  if (item.findingClass === "post_award") return "Before commencement";
-  if (item.findingClass === "pre_award") return "Before award";
+  if (/portal|registration|encrypt|key/i.test(`${item.requirement} ${item.detail}`)) return earlierCutoffDue(report);
+  if (item.findingClass === "missing_information" || /geotech|drawing|quote|report/i.test(item.requirement)) return pricingDue(report);
+  if (item.findingClass === "pre_award") return workedBackDue(report, 1);
   if (schedule?.requiredStatus === "required") return closingDue(report);
-  if (item.findingClass === "hard_blocker") return workedBackDue(report, 1);
   return workedBackDue(report, 1);
 }
 
@@ -465,6 +473,69 @@ function workedBackDue(report: AnalysisReport, daysBefore: number): string {
 
 function optionalDue(report: AnalysisReport): string {
   return `Optional — no pre-close target. Closing remains ${closingDue(report)}.`;
+}
+
+function earlierCutoffDue(report: AnalysisReport): string {
+  const candidates = report.dates.filter((item) => item.id === "questions" || item.id === "briefing" || item.id === "closing");
+  const open = candidates
+    .filter((item) => !datePassed(item.value, report))
+    .sort((left, right) => (isoDateFromValue(left.value) ?? "").localeCompare(isoDateFromValue(right.value) ?? ""));
+  return open[0] ? dateDue(open[0]) : closingDue(report);
+}
+
+function pricingDue(report: AnalysisReport): string {
+  const questions = report.dates.find((item) => item.id === "questions");
+  const closeMinus = businessDaysBeforeClose(report, 5);
+  const questionIso = questions && !datePassed(questions.value, report) ? isoDateFromValue(questions.value) : null;
+  if (questionIso && closeMinus && questionIso <= closeMinus) return dateDue(questions!);
+  if (closeMinus && (!report.assessmentDate || closeMinus > report.assessmentDate)) {
+    const close = report.dates.find((item) => item.id === "closing");
+    const time = close?.time || "";
+    const zone = close?.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1] ?? "";
+    return [closeMinus, time, zone].filter(Boolean).join(" ");
+  }
+  return earlierCutoffDue(report);
+}
+
+function businessDaysBeforeClose(report: AnalysisReport, days: number): string | null {
+  const close = report.dates.find((item) => item.id === "closing");
+  const iso = isoDateFromValue(close?.value ?? "");
+  if (!iso) return null;
+  const date = new Date(`${iso}T00:00:00`);
+  let left = days;
+  while (left > 0) {
+    date.setDate(date.getDate() - 1);
+    const day = date.getDay();
+    if (day !== 0 && day !== 6) left -= 1;
+  }
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function fieldsFor(fields: ComplianceItem[], requirement: string, scheduleName?: string): ComplianceItem[] {
+  const haystack = `${requirement} ${scheduleName ?? ""}`.toLowerCase();
+  return fields.filter((field) => {
+    const form = field.citation?.clause?.toLowerCase() ?? "";
+    return Boolean(form) && (haystack.includes(form) || form.includes("form of tender") && /form of tender|tender form/i.test(haystack));
+  });
+}
+
+function mergeDuplicateRows(rows: ActionRegisterRow[]): ActionRegisterRow[] {
+  const kept: ActionRegisterRow[] = [];
+  for (const row of rows) {
+    const existing = kept.find((item) => sameRequirement(item.requirement, row.requirement));
+    if (!existing) {
+      kept.push(row);
+      continue;
+    }
+    existing.sources = joinSources(existing.sources, row.sources);
+    if (!existing.page && row.page) {
+      existing.page = row.page;
+      existing.document = row.document;
+      existing.clause = row.clause;
+      existing.evidenceQuote = row.evidenceQuote;
+    }
+  }
+  return kept;
 }
 
 function dateDue(date: AnalysisReport["dates"][number]): string {

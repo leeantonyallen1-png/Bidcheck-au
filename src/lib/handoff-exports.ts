@@ -7,19 +7,60 @@ import { FICTIONAL_SAMPLE_LABEL, type AnalysisReport } from "./types";
 
 export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
   const label = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
+  const register = buildActionRegister(report);
   return [
-    ["Priority", "Section", "Item", "Status", "Detail", "Source file", "Page", "Clause", "Snippet", "Evidence", "Label"],
-    ...buildActionRegister(report).map((row) => [
-      String(row.priority),
-      row.category,
-      row.requirement,
-      row.status,
-      row.finding,
-      row.document,
-      row.page,
-      row.clause,
-      row.evidenceQuote,
-      row.page ? "Verified from uploaded documents" : "Requires manual portal check",
+    ["Requirement", "Clause", "Document", "Page", "Status", "Evidence", "Response reference", "Label"],
+    ...report.compliance.map((item) => {
+      const row = register.find((entry) => entry.id === item.id);
+      return [
+        item.requirement,
+        item.citation?.clause ?? row?.clause ?? "",
+        item.citation?.fileName ?? report.fileName,
+        item.citation?.page ? String(item.citation.page) : "",
+        row?.status ?? (item.status === "missing" ? "missing" : "to confirm"),
+        item.citation?.excerpt ?? "",
+        item.id,
+        label,
+      ];
+    }),
+    ...report.schedules.map((item) => [
+      item.name,
+      item.citation?.clause ?? "",
+      item.citation?.fileName ?? report.fileName,
+      item.citation?.page ? String(item.citation.page) : "",
+      item.requiredStatus === "optional" ? "optional" : item.requiredStatus === "conditional" || !item.required ? "conditional" : "required",
+      item.citation?.excerpt ?? "",
+      item.id,
+      label,
+    ]),
+    ...report.redFlags.map((flag) => [
+      flag.title,
+      flag.citation?.clause ?? "",
+      flag.citation?.fileName ?? report.fileName,
+      flag.citation?.page ? String(flag.citation.page) : "",
+      "to confirm",
+      flag.citation?.excerpt ?? flag.detail,
+      flag.id,
+      label,
+    ]),
+    ...report.dates.map((item) => [
+      item.label,
+      item.citation?.clause ?? "",
+      item.citation?.fileName ?? report.fileName,
+      item.citation?.page ? String(item.citation.page) : "",
+      item.supersededValue ? "superseded" : "to confirm",
+      item.citation?.excerpt ?? item.value,
+      item.id,
+      label,
+    ]),
+    ...(report.evaluationCriteria ?? []).map((item) => [
+      item.criterion,
+      item.citation.clause ?? "",
+      item.citation.fileName ?? report.fileName,
+      item.citation.page ? String(item.citation.page) : "",
+      "to confirm",
+      item.citation.excerpt,
+      item.id,
       label,
     ]),
   ];
@@ -63,7 +104,7 @@ export function rowsToCsv(rows: string[][]): string {
 }
 
 export function matrixXlsx(report: AnalysisReport): Uint8Array {
-  return buildXlsx("Action Register", registerMatrixRows(report));
+  return buildXlsx("Compliance Matrix", prioritisedMatrixRows(report));
 }
 
 export function registerXlsx(report: AnalysisReport): Uint8Array {
@@ -137,7 +178,7 @@ export function handoffCalendar(report: AnalysisReport): string {
 }
 
 function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
+  return `"${value.replace(/\r\n|\n|\r/g, " ").replace(/"/g, '""')}"`;
 }
 
 function wrap(text: string, width: number): string[] {

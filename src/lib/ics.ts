@@ -1,3 +1,4 @@
+import { isoDateFromValue } from "./normalised-date";
 import { parseAuDate } from "./parser";
 import { parseClock } from "./normalised-date";
 import { shortDateLabel } from "./report-facts";
@@ -60,7 +61,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
   }
 
   const briefing = report.dates.find((item) => item.id === "briefing");
-  if (briefing && !/does not intend|no tender briefing|not conducting/i.test(briefing.value)) {
+  if (briefing && !/does not intend|no tender briefing|not conducting/i.test(briefing.value) && !eventPassed(briefing.value, report)) {
     const event = dateEvent({
       uid: `${report.id}-briefing@bidcheck.au`,
       stamp,
@@ -78,7 +79,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
   }
 
   const questions = report.dates.find((item) => item.id === "questions");
-  if (questions) {
+  if (questions && !eventPassed(questions.value, report)) {
     const event = dateEvent({
       uid: `${report.id}-questions@bidcheck.au`,
       stamp,
@@ -106,6 +107,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
         }));
   for (const item of calendarSchedules) {
     if (item.requiredStatus === "optional") continue;
+    if (/certificate|insurance|public liability|workers compensation/i.test(item.name)) continue;
     if (!item.dueDate && closing?.value) item.dueDate = closing.date || closing.value.slice(0, 10);
     const suggestedOwner = "suggestedOwner" in item ? item.suggestedOwner : null;
     const owner = item.owner.trim() || (suggestedOwner ? `Suggested: ${suggestedOwner}` : "");
@@ -265,6 +267,11 @@ function allDayEvent(options: {
     `DESCRIPTION:${escapeIcs(options.description)}`,
     "END:VEVENT",
   ].join("\r\n");
+}
+
+function eventPassed(value: string, report: AnalysisReport): boolean {
+  const due = isoDateFromValue(value);
+  return Boolean(due && report.assessmentDate && due < report.assessmentDate);
 }
 
 function eventTimezone(item: AnalysisReport["dates"][number] | undefined): string | null {

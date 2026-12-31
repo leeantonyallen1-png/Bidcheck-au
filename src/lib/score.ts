@@ -1,5 +1,6 @@
 import { resolveCommercialAddendumChain } from "./addendum-chain";
 import { applyCurrentActions } from "./current-actions";
+import { sanitiseReportText } from "./text-hygiene";
 import { repairReportCitations } from "./citation-repair";
 import { extractBlankFormFields } from "./form-fields";
 import {
@@ -142,7 +143,8 @@ export function buildReport(options: {
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
-  return applyCurrentActions(repairReportCitations(reportWithoutActions, pages));
+  const cleaned = applyCurrentActions(repairReportCitations(reportWithoutActions, pages));
+  return sanitiseReportText(cleaned);
 }
 
 function reportId(fileName: string, reference: string | null): string {
@@ -236,9 +238,9 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     const limit = req.workersCompMillions ? ` — not less than $${req.workersCompMillions} million` : "";
     const actNote = parsed.workersCompLegacyAct
       ? " This RFT cites the Workers' Compensation and Injury Management Act 1981 (WA), which was superseded by the Workers' Compensation and Injury Management Act 2023 (WA) on 1 July 2024."
-      : parsed.jurisdiction === "WA" || !parsed.jurisdiction
-        ? " Confirm cover meets the workers compensation legislation that applies where the Works are performed."
-        : ` Confirm workers compensation cover meets the legislation that applies in ${parsed.jurisdiction}.`;
+      : parsed.jurisdiction
+        ? ` Confirm workers compensation cover meets the legislation that applies in ${parsed.jurisdiction}.`
+        : " Confirm cover meets the workers compensation legislation that applies where the Works are performed.";
     items.push(
       item({
         id: "wc",
@@ -372,9 +374,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     items.push(
       item({
         id: "elec",
-        requirement: parsed.jurisdiction === "WA" || !parsed.jurisdiction
-          ? "Electrical contractor licence"
-          : `Electrical contractor licence (${parsed.jurisdiction})`,
+        requirement: parsed.jurisdiction && parsed.jurisdiction !== "WA"
+          ? `Electrical contractor licence (${parsed.jurisdiction})`
+          : parsed.jurisdiction === "WA"
+            ? "Electrical contractor licence"
+            : "Electrical contractor licence",
         category: "Licence",
         findingClass: covered || req.licenceStage === "pre_award" || /may be supplied|if held|encouraged|not mandatory|not required/i.test(req.electricalCitation?.excerpt ?? "") ? "pre_award" : "hard_blocker",
         status: "check",
