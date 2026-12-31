@@ -32,7 +32,7 @@ describe("Profile precedence", () => {
     assert.equal(resolved.profile.workersComp, false);
     const report = await analyseSample(resolved.profile);
     assert.equal(report.verdict, "NO-GO");
-    assert.equal(report.score, 18);
+    assert.equal(report.score, 20);
     assert.match(report.reasons.join("\n"), /commercial\/statutory/i);
   });
 
@@ -49,7 +49,7 @@ describe("Profile precedence", () => {
     assert.equal(resolved.profile.workersComp, true);
     const report = await analyseSample(resolved.profile);
     assert.equal(report.verdict, "CONDITIONAL");
-    assert.equal(report.score, 46);
+    assert.equal(report.score, 48);
   });
 
   it("keeps a signed-in session override ahead of account hydration", async () => {
@@ -66,7 +66,7 @@ describe("Profile precedence", () => {
     assert.equal(resolved.profile.workersComp, false);
     const report = await analyseSample(resolved.profile);
     assert.equal(report.verdict, "NO-GO");
-    assert.equal(report.score, 18);
+    assert.equal(report.score, 20);
   });
 
   it("restores the account profile after the session override is cleared", async () => {
@@ -79,7 +79,7 @@ describe("Profile precedence", () => {
     });
     assert.equal(resolved.source, "account");
     const report = await analyseSample(resolved.profile);
-    assert.equal(report.score, 46);
+    assert.equal(report.score, 48);
     assert.equal(report.verdict, "CONDITIONAL");
   });
 });

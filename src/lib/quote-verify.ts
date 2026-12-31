@@ -144,7 +144,7 @@ function isClauseIdentifier(label: string): boolean {
 }
 
 function isParentHeading(label: string): boolean {
-  return /^(?:Appendix|Annexure|Schedule|Table|Addendum)\b/i.test(label);
+  return /^(?:Appendix|Annexure|Schedule|Table)\b/i.test(label);
 }
 
 function formatClause(hit: ClauseHit, index: ClauseHit[]): string {

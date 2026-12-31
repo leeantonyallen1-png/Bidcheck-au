@@ -126,8 +126,8 @@ describe("Q QA multi-file pack", () => {
     const nextActions = bidDecisionBrief(report).nextActions.join("\n");
     assert.match(nextActions, /Professional Indemnity to \$5 million before tender submission/);
     assert.match(nextActions, /Public Liability to \$20 million before contract award/);
-    const piAction = bidDecisionBrief(report).nextActions.find((item) => item.startsWith("Confirm or increase Professional Indemnity")) ?? "";
-    const plAction = bidDecisionBrief(report).nextActions.find((item) => item.startsWith("Increase Public Liability")) ?? "";
+    const piAction = bidDecisionBrief(report).nextActions.find((item) => /Professional Indemnity/.test(item) && /before tender submission/.test(item)) ?? "";
+    const plAction = bidDecisionBrief(report).nextActions.find((item) => /Public Liability/.test(item) && /before contract award/.test(item)) ?? "";
     assert.match(piAction, /before tender submission/);
     assert.equal(/before contract award/.test(piAction), false);
     assert.match(plAction, /before contract award/);
@@ -138,9 +138,9 @@ describe("Q QA multi-file pack", () => {
 
     assert.match(unfoldedIcs, /SUMMARY:\[PROVISIONAL — MISSING ADDENDUM\] /);
     assert.match(csv, /19 February 2027/);
-    assert.match(csv, /Superseded by Addendum 1/);
+    assert.match(csv, /Changed by Addendum 1/);
     assert.match(pdfText, /19 February 2027/);
-    assert.match(pdfText, /Superseded by Addendum 1/);
+    assert.match(pdfText, /Changed by Addendum 1/);
 
     const source = [
       "Tender closing Monday 22 February 2027 at 2:00 PM AWST.",
@@ -159,7 +159,7 @@ describe("Q QA multi-file pack", () => {
     const sample = await analyseSample();
     assert.equal(sample.principal, "City of Wattlebank");
     assert.equal(sample.verdict, "CONDITIONAL");
-    assert.equal(sample.score, 46);
+    assert.equal(sample.score, 48);
     assert.match(sample.dates.find((item) => item.id === "briefing")?.value ?? "", /Thursday 18 February 2027/);
 
     const under = await analyseSample({
@@ -178,7 +178,7 @@ describe("Q QA multi-file pack", () => {
       workersComp: false,
     });
     assert.equal(uninsured.verdict, "NO-GO");
-    assert.equal(uninsured.score, 18);
+    assert.equal(uninsured.score, 20);
     assert.equal(uninsured.hardBlockerOverride, true);
     const pl = uninsured.compliance.find((item) => item.id === "pl");
     const wc = uninsured.compliance.find((item) => item.id === "wc");

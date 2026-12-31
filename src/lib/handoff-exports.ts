@@ -58,7 +58,10 @@ export function actionChecklistRows(report: AnalysisReport): string[][] {
   const closeDue = formatActionDue(close);
   const questionDue = deadlinePassed(questions?.value, report) ? `${closeDue} (internal target; official clarification is closed)` : formatActionDue(questions) || closeDue;
   const rows: Array<[string, string, string, string, string, string, string]> = [
-    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", closeDue, actionDone(item) ? "Done" : overdueLabel(close?.value, report), citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.mandatory.map((item) => attendanceAction(item, report, closeDue, label)),
+    ...(report.dates.some((date) => date.id === "briefing") && !brief.mandatory.some((item) => /site visit|site briefing|attend/i.test(item.title))
+      ? [attendanceAction({ title: "Mandatory site briefing attendance", detail: "Retain attendance evidence", status: "check" }, report, closeDue, label)]
+      : []),
     ...brief.missing.map((item) => [deadlinePassed(questions?.value, report) ? `${item.title} — price an allowance or take a stated departure` : item.title, "Bid manager", "1", questionDue, "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.preAward.map((item) => [item.title, "Commercial manager", "2", "Before award", actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.postAward.map((item) => [item.title, "Project manager", "3", postAwardDue(item.title, item.detail), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
@@ -68,6 +71,24 @@ export function actionChecklistRows(report: AnalysisReport): string[][] {
     ["Action", "Owner", "Priority", "Due date", "Status", "Source", "Label"],
     ...rows,
   ];
+}
+
+function attendanceAction(
+  item: { title: string; status?: string; detail: string; citation?: AnalysisReport["compliance"][number]["citation"] },
+  report: AnalysisReport,
+  closeDue: string,
+  label: string,
+): [string, string, string, string, string, string, string] {
+  const briefing = report.dates.find((date) => date.id === "briefing");
+  const attended = Boolean(report.siteVisitAttended || report.reasons.some((reason) => /attended/i.test(reason)));
+  if (/site visit|site briefing|attend/i.test(item.title) && briefing && deadlinePassed(briefing.value, report) && attended) {
+    return ["Profile says attended; retain attendance evidence", "Estimator", "3", closeDue, "Reported complete pending confirmation", citationLabel(item), label];
+  }
+  if (/site visit|site briefing|attend/i.test(item.title) && briefing && deadlinePassed(briefing.value, report) && !attended) {
+    return ["Confirm site attendance; attendance is not recorded", "Estimator", "1", closeDue, "Open", citationLabel(item), label];
+  }
+  const priority = /missing|blocker|insurance certificate/i.test(item.title) ? "1" : "2";
+  return [item.title, "Estimator", priority, closeDue, actionDone(item) ? "Done" : overdueLabel(report.dates.find((date) => date.id === "closing")?.value, report), citationLabel(item), label];
 }
 
 function formatActionDue(item: AnalysisReport["dates"][number] | undefined): string {
@@ -202,7 +223,7 @@ function citationSuffix(item: { citation: AnalysisReport["compliance"][number]["
   return ` [${item.citation.fileName ?? "document"} p.${item.citation.page ?? "?"} ${item.citation.clause ?? ""}]`.replace(/\s+]/, "]");
 }
 
-function citationLabel(item: { citation: AnalysisReport["compliance"][number]["citation"] }): string {
+function citationLabel(item: { citation?: AnalysisReport["compliance"][number]["citation"] }): string {
   if (!item.citation) return "Requires manual check";
   return `${item.citation.fileName ?? "document"} p${item.citation.page ?? "?"} ${item.citation.clause ?? ""}`.trim();
 }

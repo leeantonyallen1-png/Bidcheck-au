@@ -110,6 +110,8 @@ export type ComplianceItem = {
   selfReported?: boolean;
   profileCheck?: ProfileCheck;
   evidenceState?: "unverified" | "self_reported" | "verified" | "user_completed";
+  coverageComparison?: "meets" | "insufficient" | "unknown";
+  kind?: "registration_required" | "site_attendance" | "attendance_evidence" | "document";
 };
 
 export type ScheduleItem = {
@@ -204,6 +206,7 @@ export type AnalysisReport = {
   analysisLabel?: string;
   previewNote?: string | null;
   paidAnalysisNote?: string | null;
+  siteVisitAttended?: boolean;
   disclaimer: string;
 };
 

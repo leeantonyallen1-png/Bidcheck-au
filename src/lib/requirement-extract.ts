@@ -15,6 +15,7 @@ export type ExtractedObligation = {
   findingClass: "hard_blocker" | "pre_award" | "post_award";
   citation: Citation;
   profileCheck?: "public_liability" | "workers_compensation" | "professional_indemnity" | "electrical_licence" | "plumbing_licence" | "builder_registration" | "document";
+  kind?: "registration_required" | "site_attendance" | "attendance_evidence" | "document";
 };
 
 const OBLIGATION = /\b(?:must|shall|is required|are required|tenderers are to|respondent is to|tenderer is to)\b/i;

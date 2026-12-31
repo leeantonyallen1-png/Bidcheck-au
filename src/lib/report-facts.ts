@@ -152,6 +152,14 @@ export function shownCompliance(report: AnalysisReport): AnalysisReport["complia
   return report.compliance.filter((item) => item.findingClass !== "missing_information");
 }
 
+export function missingDocumentList(report: AnalysisReport): string[] {
+  const named = report.compliance
+    .filter((item) => item.findingClass === "missing_information" && item.id !== "unconfirmed-registration" && !/portal|unconfirmed/i.test(item.requirement))
+    .map((item) => item.requirement);
+  if (named.length) return named;
+  return (report.missingDocuments?.references ?? []).filter((item) => !/portal|addenda not uploaded/i.test(item));
+}
+
 export function canonicalCompliance(report: AnalysisReport): AnalysisReport["compliance"] {
   const kept: AnalysisReport["compliance"] = [];
   for (const item of report.compliance) {
@@ -174,9 +182,7 @@ export function complianceTally(report: AnalysisReport): { pass: number; check: 
       { pass: 0, check: 0, missing: 0, missingDocuments: 0, optional: 0, selfReported: 0 },
     );
   tally.optional = items.filter((item) => item.findingClass === "desirable").length;
-  tally.missingDocuments = items.filter((item) => item.findingClass === "missing_information").length
-    || report.missingDocuments?.references.length
-    || 0;
+  tally.missingDocuments = missingDocumentList(report).length;
   return tally;
 }
 
@@ -224,9 +230,12 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   const baselineGaps = report.compliance.filter((item) => isBaselineCoverGap(item));
 
   if (report.preview) {
-    nextActions.push(report.previewNote ?? "Preliminary signal only. Unlock the paid analysis, which verifies every item.");
+    nextActions.push(report.previewNote ?? "Preliminary preview - full report not yet unlocked.");
   } else {
 
+  if (report.missingDocuments) {
+    nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
+  }
   if (baselineGaps.length) {
     nextActions.push(
       "Obtain baseline Public Liability ($20 million) and WA statutory Workers' Compensation cover before proceeding — commercial/statutory NO-GO (RFT checks certificates before award, not at lodgement).",
@@ -236,18 +245,15 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   }
   for (const item of report.compliance) {
     if (item.status === "pass" || isBaselineCoverGap(item)) continue;
-    if (item.findingClass === "hard_blocker" && (item.id === "pl" || item.id === "pi" || item.id === "wc")) {
+    if (item.findingClass === "hard_blocker" && (item.id === "pl" || item.id === "pi" || item.id === "wc" || item.category === "Insurance")) {
       nextActions.push(submissionInsuranceAction(item));
     }
   }
   for (const item of report.compliance) {
     if (item.status === "pass" || item.status === "missing") continue;
-    if (item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi")) {
+    if (item.findingClass === "pre_award" && (item.id === "pl" || item.id === "pi" || item.category === "Insurance")) {
       nextActions.push(preAwardInsuranceAction(item));
     }
-  }
-  if (report.missingDocuments) {
-    nextActions.push("Check for missing pack documents, including any addenda, volumes or separate schedules.");
   }
   const assessment = report.assessmentDate && /^\d{4}-\d{2}-\d{2}$/.test(report.assessmentDate)
     ? new Date(`${report.assessmentDate}T00:00:00`)
@@ -296,7 +302,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
     canBidOk,
     canBidClear,
     canBidMessage: report.preview
-      ? "Preliminary signal only. The paid analysis verifies every item."
+      ? "Preliminary preview. Confirm citations in the full report."
       : report.incompletePack || report.missingDocuments
       ? "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS"
         : !canBidOk
@@ -351,39 +357,28 @@ export function isBaselineCoverGap(item: AnalysisReport["compliance"][number]): 
 }
 
 function submissionInsuranceAction(item: AnalysisReport["compliance"][number]): string {
-  if (item.id === "pi") {
-    const limit = item.requirement.replace("Professional Indemnity ", "");
-    return `Confirm or increase Professional Indemnity to ${limit} before tender submission (mandatory lodgement gate).`;
-  }
-  if (item.id === "pl") {
-    const limit = item.requirement.replace("Public Liability ", "");
-    return `Confirm or increase Public Liability to ${limit} before tender submission (mandatory lodgement gate).`;
-  }
-  return "Confirm statutory Workers' Compensation before tender submission (mandatory lodgement gate).";
+  return insuranceAction(item, "before tender submission");
 }
 
 function preAwardInsuranceAction(item: AnalysisReport["compliance"][number]): string {
-  if (item.id === "pi") {
-    const limit = item.requirement.replace("Professional Indemnity ", "");
-    return `Increase Professional Indemnity to ${limit} before contract award (remediable pre-award gap).`;
+  return insuranceAction(item, "before contract award");
+}
+
+function insuranceAction(item: AnalysisReport["compliance"][number], when: string): string {
+  const name = item.requirement.replace(/\s*\$[\d.]+\s*million/i, "").trim();
+  if (item.coverageComparison === "meets" || /Profile says current/i.test(item.detail)) {
+    return `Attach the current ${name} certificate. Profile says current, certificate still to attach.`;
   }
-  const limit = item.requirement.replace("Public Liability ", "");
-  return `Increase Public Liability to ${limit} before contract award (remediable pre-award gap).`;
+  if (item.coverageComparison === "unknown" || /unknown/i.test(item.detail)) {
+    return `Confirm ${name} coverage ${when}.`;
+  }
+  const limit = item.requirement.match(/\$[\d.]+\s*million/i)?.[0];
+  return `Increase ${name}${limit ? ` to ${limit}` : " to the tender threshold"} ${when}.`;
 }
 
 export function supersededExportLabel(item: AnalysisReport["dates"][number]): string | null {
-  if (!item.supersededBy || !item.supersededValue) return null;
-  return `${supersededDateLabel(item.supersededValue)} — Superseded by ${item.supersededBy}`;
-}
-
-function supersededDateLabel(value: string): string {
-  const time = value.match(/\b(\d{1,2}:\d{2}\s*(?:AM|PM|am|pm))\b/)?.[1]?.replace(/\s+/g, " ").toUpperCase();
-  const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
-  const named = value.match(
-    /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
-  )?.[0];
-  if (named && time && zone) return `${named}, ${time} ${zone}`;
-  return shortDateLabel(value);
+  if (!item.supersededValue) return null;
+  return supersededDateWording(item);
 }
 
 export function bidMeetingSummary(report: AnalysisReport): string {
