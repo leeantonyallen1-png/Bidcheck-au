@@ -1,3 +1,4 @@
+import { completeExcerpt } from "./text-clip";
 import type { Citation, PageText } from "./types";
 
 export type CitedClaim = {
@@ -29,7 +30,7 @@ export function verifyQuoteDetailed(pages: PageText[], claim: CitedClaim): Quote
       citation: {
         page: page.page,
         clause,
-        excerpt: quote.slice(0, 280),
+        excerpt: completeExcerpt(page.text, quote),
         fileName: page.fileName ?? claim.file ?? null,
       },
     };
@@ -138,16 +139,18 @@ function rangeContainsQuote(text: string, hit: ClauseHit, quote: string): boolea
 }
 
 function coverOrFormHeading(pageText: string, quoteIndex: number): string | null {
-  const head = pageText.slice(0, Math.max(quoteIndex + 1, 280));
+  const head = pageText.slice(0, Math.max(quoteIndex + 1, 320));
   const match = head.match(/\b(?:Form of Tender|Returnable Schedule|Cover Page|Cover|Invitation to Tender|Request for Tender)\b[^\n]{0,40}/i);
-  return match?.[0]?.trim() ?? null;
+  if (match?.[0]) return match[0].trim();
+  if (quoteIndex < 280) return pageText.split("\n").map((line) => line.trim()).find((line) => line.length > 8) ?? "Cover";
+  return null;
 }
 
 type ClauseHit = { label: string; offset: number; end: number; parent: string | null };
 
 function clauseIndex(pageText: string): ClauseHit[] {
   const pattern =
-    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|Note|Addendum|Form)\s+[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|(?:AD)[-.\s]?\d+(?:\.\d+)*|[A-Z]\d+(?:\.\d+)*|\d+(?:\.\d+){1,3}|\[\d+\]|\*\d+|Form of Tender|Invitation to Tender|Request for Tender)(?=\s|[.:)\-]|$)/gi;
+    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|Note|Addendum|Form|Section|Part)\s+[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|(?:AD)[-.\s]?\d+(?:\.\d+)*|[A-Z]\d+(?:\.\d+)*|\d+(?:\.\d+){1,3}|\([a-z]\)|[A-Z]\.|\[\d+\]|\*\d+|Form of Tender|Invitation to Tender|Request for Tender)(?=\s|[.:)\-]|$)/gi;
   const hits: ClauseHit[] = [];
   let match: RegExpExecArray | null;
   let inContents = /^\s*(?:contents|table of contents)\b/i.test(pageText.slice(0, 120));
@@ -199,7 +202,7 @@ function isContentsLine(text: string, index: number): boolean {
 
 function isClauseIdentifier(label: string): boolean {
   if (/^(?:the|and|for|with|from|this|that|see|under)$/i.test(label)) return false;
-  return /(?:\d|[A-Z]\d|Appendix|Annexure|Schedule|Table|Footnote|Addendum|Clause|AD)/i.test(label);
+  return /(?:\d|[A-Z]\d|Appendix|Annexure|Schedule|Table|Footnote|Addendum|Clause|Section|Part|AD|\([a-z]\)|^[A-Z]\.$)/i.test(label);
 }
 
 function isParentHeading(label: string): boolean {

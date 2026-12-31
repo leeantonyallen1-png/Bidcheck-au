@@ -2,6 +2,24 @@ import { extractEvaluationCriteria } from "./evaluation";
 import { normaliseDateParts } from "./normalised-date";
 import type { AnalysisReport, DateItem, EvaluationCriterion, PageText } from "./types";
 
+export function dedupeReportDates(dates: DateItem[]): DateItem[] {
+  const kept: DateItem[] = [];
+  for (const item of dates) {
+    const duplicate = kept.findIndex((existing) => {
+      if (existing.id === item.id) return true;
+      const sameWhen = (existing.date ?? existing.value) === (item.date ?? item.value) && (existing.time ?? "") === (item.time ?? "");
+      const briefing = (value: string) => /briefing|site visit|site inspection/i.test(value);
+      return sameWhen && briefing(`${existing.id} ${existing.label}`) && briefing(`${item.id} ${item.label}`);
+    });
+    if (duplicate < 0) {
+      kept.push(item);
+      continue;
+    }
+    if (item.mandatory && !kept[duplicate].mandatory) kept[duplicate] = item;
+  }
+  return kept;
+}
+
 export function attachDateParts(dates: DateItem[]): DateItem[] {
   return dates.map((item) => {
     const parts = normaliseDateParts(item.value, item.time, item.timezone, item.citation?.excerpt ?? item.value);

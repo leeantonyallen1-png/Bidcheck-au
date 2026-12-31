@@ -27,7 +27,7 @@ export type ClosingFacts = {
 export function closingFacts(report: AnalysisReport): ClosingFacts {
   const closing = report.dates.find((item) => item.id === "closing");
   const raw = closing?.value ?? "Closing date not extracted";
-  const value = shortDateLabel(raw);
+  const value = closing ? dateCardLabel(closing) : shortDateLabel(raw);
   const parsed = parseLooseDate(raw);
   const assessment = report.assessmentDate && /^\d{4}-\d{2}-\d{2}$/.test(report.assessmentDate)
     ? new Date(`${report.assessmentDate}T00:00:00`)
@@ -75,7 +75,7 @@ export function summaryCounts(report: {
         !(item.kind === "site_attendance" && item.attendanceReported),
     ).length,
     highRedFlagCount: report.highRedFlagCount ?? report.redFlags.filter((flag) => flag.severity === "high").length,
-    returnableScheduleCount: report.schedules.length,
+    returnableScheduleCount: report.schedules.filter((item) => item.requiredStatus !== "optional" && item.requiredStatus !== "conditional").length,
   };
 }
 
@@ -133,9 +133,14 @@ export function plainDecisionReason(reason: string): string {
 }
 
 export function supersededDateWording(item: AnalysisReport["dates"][number]): string {
-  const current = shortDateLabel(item.value);
+  const current = dateCardLabel(item);
   const previousList = (item.supersededValues?.length ? item.supersededValues : item.supersededValue ? [item.supersededValue] : [])
-    .map((value) => shortDateLabel(value))
+    .map((value) => {
+      const label = shortDateLabel(value);
+      const time = item.time && !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(label) ? item.time : null;
+      const zone = item.timezone && !label.toUpperCase().includes(item.timezone.replace(/\s*\(.*\)$/, "").toUpperCase()) ? item.timezone : null;
+      return [label, time, zone].filter(Boolean).join(" · ");
+    })
     .filter(Boolean);
   const changed = item.supersededBy ? ` Changed by ${item.supersededBy}.` : "";
   if (!previousList.length) return `Current ${item.label.toLowerCase()}: ${current}.`;
@@ -416,12 +421,13 @@ export function bidMeetingSummary(report: AnalysisReport): string {
       ? "[SAMPLE] BidCheck AU — Bid meeting summary"
       : "BidCheck AU — Bid meeting summary",
     report.incompletePack || report.missingDocuments ? "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS" : null,
+    (report.unreadPages ?? []).length ? `Unread pages: ${(report.unreadPages ?? []).join("; ")}` : null,
     `${report.principal} · ${report.tenderTitle}`,
     report.reference ? `Reference: ${report.reference}` : null,
     report.hardBlockerOverride
       ? `Verdict: NO-GO (Hard Blocker Override) · ${report.score}/100`
       : `Verdict: ${report.verdict} · ${report.score}/100`,
-    `Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}${
+    `Closing: ${close.value}${close.timezone && !close.value.includes(close.timezone) ? ` ${close.timezone}` : ""}${
       close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
     }`,
     closing?.citation ? `Closing source: ${formatCitation(closing.citation, multiFile)}` : null,

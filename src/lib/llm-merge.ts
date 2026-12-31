@@ -5,6 +5,7 @@ import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
 import { applyReconciledEvaluation } from "./reconcile";
 import { obligationKind, shortTitle } from "./requirement-extract";
+import { isOptionalRequirement } from "./modality";
 import type { Citation, DateItem, PageText, RedFlag, ScheduleItem } from "./types";
 
 type MergeStats = { returned: number; verified: number; relocated: number; discarded: number };
@@ -167,7 +168,7 @@ function verifiedItems(
       requirement: item.text,
       title: shortTitle(item.text),
       detail: item.quote,
-      findingClass: stageToFinding(reconcileStage(item, findingClass)),
+      findingClass: guardedFindingClass(stageToFinding(reconcileStage(item, findingClass)), `${item.text} ${item.quote}`),
       citation,
       profileCheck: item.profileCheck ?? "document",
       kind: obligationKind(`${item.text} ${item.quote}`),
@@ -211,7 +212,10 @@ function mergeReturnables(
     if (kept.some((existing) => sameText(existing.name, item.name))) continue;
     const matched = obligations.find((obligation) => sameDocument(obligation.requirement, item.name));
     let requiredStatus = classifyReturnable(`${item.name}. ${item.quote}. ${citation.excerpt}. ${item.description}`, item.requiredStatus, item.name);
-    if (matched?.findingClass === "hard_blocker") requiredStatus = "required";
+    if (matched?.findingClass === "hard_blocker" && requiredStatus === "required") requiredStatus = "required";
+    if (matched && /if applicable|where applicable|optional|alternative/i.test(`${matched.detail} ${item.quote}`) && requiredStatus === "required") {
+      requiredStatus = classifyReturnable(`${item.name}. ${matched.detail}. ${item.quote}`, item.requiredStatus, item.name);
+    }
     if (matched && requiredStatus === "optional") continue;
     kept.push({
       id: `ret-${index + 1}`,
@@ -262,9 +266,15 @@ export function classifyReturnable(
 
 function refersToDocument(sentence: string, documentName?: string): boolean {
   if (!documentName) return true;
-  const tokens = documentName.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(" ").filter((token) => token.length > 2);
+  const generic = new Set(["schedule", "form", "tender", "returnable", "document", "the", "and", "for", "with"]);
+  const tokens = documentName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((token) => token.length > 2 && !generic.has(token));
   const lower = sentence.toLowerCase();
-  return tokens.some((token) => lower.includes(token));
+  if (!tokens.length) return lower.includes(documentName.toLowerCase());
+  return tokens.every((token) => lower.includes(token));
 }
 
 function sameDocument(left: string, right: string): boolean {
@@ -317,7 +327,7 @@ function mergeDates(
     const citation = cite("dates", extra.quote, extra.file, extra.page, extra.label, extra.clause);
     if (!citation) continue;
     const id = extra.type === "validity" ? "validity" : extra.type || extra.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    if (next.some((item) => item.id === id && item.value === extra.effective)) continue;
+    if (next.some((item) => sameDateEvent(item, { id, label: extra.label, value: extra.effective, date: extra.effective, time: extra.time }))) continue;
     const normalised = normaliseDateParts(extra.effective, extra.time, extra.timezone, extra.quote);
     next.push({
       id,
@@ -331,7 +341,7 @@ function mergeDates(
       calendarNote: null,
     });
   }
-  return next;
+  return dedupeDateItems(next);
 }
 
 function mergeEvaluation(
@@ -385,8 +395,46 @@ function inferStage(text: string, fallback: "hard_blocker" | "pre_award" | "post
   const cleaned = text.replace(/\b(?:separate from|other than|not)\b[^.]{0,80}\b(?:lodged with|with the tender)\b/gi, " ");
   if (/\b(?:if successful|before the contract is executed|before contract execution|prior to award|before award|before execution)\b/i.test(cleaned)) return "pre_award";
   if (/\b(?:before commencing|prior to commencement|after award|during the works|before starting)\b/i.test(cleaned)) return "post_award";
-  if (/\b(?:with the tender|at lodgement|with the submission|lodged with|returnable schedule)\b/i.test(cleaned)) return "hard_blocker";
+  if (/\b(?:with the tender|at lodgement|with the submission|lodged with|returnable schedule)\b/i.test(cleaned)) {
+    if (isOptionalRequirement(cleaned)) return "pre_award";
+    return "hard_blocker";
+  }
   return fallback;
+}
+
+function guardedFindingClass(
+  findingClass: "hard_blocker" | "pre_award" | "post_award",
+  text: string,
+): "hard_blocker" | "pre_award" | "post_award" {
+  if (findingClass === "hard_blocker" && (isOptionalRequirement(text) || /\b(?:if applicable|where applicable|optional|alternative offer)\b/i.test(text))) {
+    return "pre_award";
+  }
+  return findingClass;
+}
+
+function sameDateEvent(
+  left: { id: string; label: string; value: string; date?: string | null; time?: string | null },
+  right: { id: string; label: string; value: string; date?: string | null; time?: string | null },
+): boolean {
+  if (left.id === right.id) return true;
+  const leftWhen = `${left.date ?? left.value}|${(left.time ?? "").toLowerCase()}`;
+  const rightWhen = `${right.date ?? right.value}|${(right.time ?? "").toLowerCase()}`;
+  if (leftWhen !== rightWhen) return false;
+  const briefing = (value: string) => /briefing|site visit|site inspection/i.test(value);
+  return briefing(`${left.id} ${left.label}`) && briefing(`${right.id} ${right.label}`);
+}
+
+function dedupeDateItems(dates: DateItem[]): DateItem[] {
+  const kept: DateItem[] = [];
+  for (const item of dates) {
+    const duplicate = kept.findIndex((existing) => sameDateEvent(existing, item));
+    if (duplicate < 0) {
+      kept.push(item);
+      continue;
+    }
+    if (item.mandatory && !kept[duplicate].mandatory) kept[duplicate] = item;
+  }
+  return kept;
 }
 
 function stageToFinding(stage: "hard_blocker" | "pre_award" | "post_award") {

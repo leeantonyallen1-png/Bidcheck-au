@@ -1,4 +1,4 @@
-import { formatCitation, isBaselineCoverGap, supersededExportLabel } from "./report-facts";
+import { dateCardLabel, formatCitation, isBaselineCoverGap, supersededExportLabel } from "./report-facts";
 import type { TrackedSchedule } from "./schedule-tracker";
 import { FICTIONAL_SAMPLE_LABEL, FINDING_CLASS_LABEL, type AnalysisReport } from "./types";
 
@@ -19,7 +19,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   const note = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
   const rows = [
     ...report.compliance.map((item) => [
-      item.title && item.title !== item.requirement ? `${item.title} — ${item.requirement}` : item.requirement,
+      item.requirement,
       item.category,
       isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass,
       item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase(),
@@ -56,6 +56,10 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   ]);
   const scheduleLines = [scheduleHeader, ...scheduleRows].map((row) => row.map(csvCell).join(","));
   const extra: string[] = [];
+  if ((report.unreadPages ?? []).length) {
+    extra.push("", "Unread pages");
+    (report.unreadPages ?? []).forEach((item) => extra.push(item));
+  }
   if (report.incompletePack || report.missingDocuments) {
     extra.push("", "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS");
     if (report.missingDocuments) {
@@ -75,7 +79,7 @@ export function complianceCsv(report: AnalysisReport, schedules: TrackedSchedule
   }
   const closing = report.dates.find((item) => item.id === "closing");
   if (closing) {
-    extra.push("", "Controlling closing date", `${closing.value}${closing.timezone ? ` ${closing.timezone}` : ""}`);
+    extra.push("", "Controlling closing date", `${dateCardLabel(closing)}`);
     if (closing.citation) extra.push(formatCitation(closing.citation, multiFile));
     const superseded = supersededExportLabel(closing);
     if (superseded) extra.push(superseded);

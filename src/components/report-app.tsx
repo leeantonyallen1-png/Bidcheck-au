@@ -445,6 +445,17 @@ export function ReportApp({
 
       {locked ? null : <DecisionBriefPanel report={report} />}
 
+      {(report.unreadPages ?? []).length ? (
+        <section className="card" role="alert">
+          <h2>Unread pages need a manual review</h2>
+          <ul className="icon-list">
+            {(report.unreadPages ?? []).map((item) => (
+              <li key={item}><span>{item}</span></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {!report.preview && report.hardBlockerOverride && report.hardBlockers?.length ? (
         <section className="card hard-blocker-banner" role="alert">
           <h2>NO-GO: a mandatory submission requirement cannot be met</h2>

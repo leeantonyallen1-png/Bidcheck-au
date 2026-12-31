@@ -52,7 +52,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       summary: sampleSummary(report, `Tender Close — ${report.reference ?? "RFT"} (${report.principal})`),
       description: sampleDescription(report, dateDescription(report, closing)),
       value: closing.value,
-      timezone: closing.timezone ?? report.timezoneLabel,
+      timezone: eventTimezone(closing),
       jurisdiction: report.jurisdiction,
       alarmHours: 24,
     });
@@ -70,7 +70,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       ),
       description: sampleDescription(report, dateDescription(report, briefing)),
       value: briefing.value,
-      timezone: briefing.timezone ?? report.timezoneLabel,
+      timezone: eventTimezone(briefing),
       jurisdiction: report.jurisdiction,
       alarmHours: 12,
     });
@@ -85,7 +85,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
       summary: sampleSummary(report, `Q&A clarification deadline · ${report.reference ?? report.tenderTitle}`),
       description: sampleDescription(report, dateDescription(report, questions)),
       value: questions.value,
-      timezone: questions.timezone ?? report.timezoneLabel,
+      timezone: eventTimezone(questions),
       jurisdiction: report.jurisdiction,
       alarmHours: 24,
     });
@@ -111,7 +111,7 @@ export function buildTenderIcs(report: AnalysisReport, schedules: TrackedSchedul
             ].join("\n"),
           ),
           value: timedValue,
-          timezone: item.dueTimezone ?? closing?.timezone ?? report.timezoneLabel,
+          timezone: item.dueTimezone ?? eventTimezone(closing),
           jurisdiction: report.jurisdiction,
           alarmHours: 24,
         })
@@ -188,13 +188,14 @@ function dateDescription(report: AnalysisReport, item: AnalysisReport["dates"][n
   return [
     `${shortDateLabel(item.value)}${item.timezone ? ` (${item.timezone})` : ""}`,
     item.citation ? formatCitation(item.citation, multiFile) : null,
-    item.supersededBy ? `Superseded by ${item.supersededBy}` : null,
+    item.supersededValue ? `Previous ${item.label.toLowerCase()}, no longer applies: ${shortDateLabel(item.supersededValue)}` : null,
     item.verificationWarning ||
       (report.incompletePack
         ? report.missingDocuments?.references.length
           ? missingDocumentWarning(report.missingDocuments.references)
           : MISSING_ADDENDUM_WARNING
         : null),
+    (report.unreadPages ?? []).length ? `Unread pages: ${(report.unreadPages ?? []).join("; ")}` : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -253,8 +254,26 @@ function allDayEvent(options: {
   ].join("\r\n");
 }
 
+function eventTimezone(item: AnalysisReport["dates"][number] | undefined): string | null {
+  if (!item) return null;
+  const stated =
+    item.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1] ??
+    item.value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1] ??
+    item.citation?.excerpt.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1];
+  return stated ? stated.toUpperCase() : item.timezone ?? null;
+}
+
 function zoneId(label: string | null | undefined, jurisdiction?: string | null): string | null {
-  const haystack = `${jurisdiction ?? ""} ${label ?? ""}`;
+  const stated = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
+  if (stated === "AWST") return "Australia/Perth";
+  if (stated === "ACDT") return "Australia/Adelaide";
+  if (stated === "ACST") return jurisdiction === "NT" ? JURISDICTION_TZ.NT : JURISDICTION_TZ.SA;
+  if (stated === "AEDT" || stated === "AEST") {
+    if (jurisdiction && JURISDICTION_TZ[jurisdiction] && /NSW|VIC|ACT|TAS|QLD/.test(jurisdiction)) return JURISDICTION_TZ[jurisdiction];
+    return TZID[stated] ?? null;
+  }
+  if (jurisdiction && JURISDICTION_TZ[jurisdiction]) return JURISDICTION_TZ[jurisdiction];
+  const haystack = label ?? "";
   if (/\bNT\b|Northern Territory|Darwin/i.test(haystack)) return JURISDICTION_TZ.NT;
   if (/\bSA\b|South Australia|Adelaide/i.test(haystack)) return JURISDICTION_TZ.SA;
   if (/\bWA\b|Western Australia|Perth/i.test(haystack)) return JURISDICTION_TZ.WA;
@@ -263,8 +282,7 @@ function zoneId(label: string | null | undefined, jurisdiction?: string | null):
   if (/\bVIC\b|Victoria|Melbourne/i.test(haystack)) return JURISDICTION_TZ.VIC;
   if (/\bACT\b|Australian Capital Territory|Canberra/i.test(haystack)) return JURISDICTION_TZ.ACT;
   if (/\bTAS\b|Tasmania|Hobart/i.test(haystack)) return JURISDICTION_TZ.TAS;
-  const zone = label?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase();
-  return zone ? TZID[zone] ?? null : null;
+  return null;
 }
 
 function compactDate(date: Date): string {

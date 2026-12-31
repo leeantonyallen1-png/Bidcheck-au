@@ -59,6 +59,10 @@ export async function buildExecutivePdf(
     writer.sampleBanner(FICTIONAL_SAMPLE_LABEL);
   }
   writer.heading(report.tenderTitle);
+  if ((report.unreadPages ?? []).length) {
+    writer.section("Unread pages");
+    (report.unreadPages ?? []).forEach((item) => writer.paragraph(`• ${item}`));
+  }
   writer.muted(
     `${report.principal}${report.reference ? `  ·  ${report.reference}` : ""}  ·  ${report.fileName}  ·  ${report.pageCount} pages`,
   );
@@ -85,7 +89,7 @@ export async function buildExecutivePdf(
 
   const close = closingFacts(report);
   writer.section("Key facts");
-  writer.line(`Closing: ${close.value}${close.timezone ? ` ${close.timezone}` : ""}`);
+  writer.line(`Closing: ${close.value}${close.timezone && !close.value.includes(close.timezone) ? ` ${close.timezone}` : ""}`);
   writer.line(`Timezone: ${report.timezoneLabel || report.timezoneNote}`);
   writer.line(
     close.closed
@@ -140,7 +144,7 @@ export async function buildExecutivePdf(
     writer.section("Compliance summary");
     report.compliance.forEach((item) => {
       writer.paragraph(
-        `${item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase()}  ·  ${isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass}  ·  ${item.title ?? item.requirement} — ${item.requirement}${item.detail && item.detail !== item.requirement ? ` — ${item.detail}` : ""}`,
+        `${item.status === "pass" && item.selfReported ? "PASS (self-reported)" : item.status.toUpperCase()}  ·  ${isBaselineCoverGap(item) ? "Commercial / statutory NO-GO" : FINDING_CLASS_LABEL[item.findingClass] ?? item.findingClass}  ·  ${item.title ?? item.requirement}${item.detail && item.detail !== (item.title ?? item.requirement) ? ` — ${item.detail}` : ""}`,
       );
       writer.muted(`${formatCitation(item.citation, multiFile)}${item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""}`);
     });

@@ -103,6 +103,8 @@ export type ComplianceItem = {
   id: string;
   requirement: string;
   title?: string;
+  condition?: string | null;
+  alternativePath?: string | null;
   category: string;
   findingClass: FindingClass;
   status: ComplianceStatus;
@@ -227,6 +229,8 @@ export type PageText = {
   page: number;
   text: string;
   fileName?: string;
+  ocrConfidence?: "high" | "medium" | "low" | null;
+  readMethod?: "text" | "ocr" | "unread";
 };
 
 export const DEFAULT_PROFILE: CompanyProfile = {
