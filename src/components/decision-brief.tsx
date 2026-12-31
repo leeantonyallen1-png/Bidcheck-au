@@ -1,6 +1,7 @@
 "use client";
 
 import { buildDecisionBrief } from "@/lib/decision-brief";
+import { plainDecisionReason } from "@/lib/report-facts";
 import type { AnalysisReport, Citation } from "@/lib/types";
 
 export function DecisionBriefPanel({
@@ -15,7 +16,7 @@ export function DecisionBriefPanel({
     <section className="decision-brief" id="decision">
       <h2>Decision-ready result</h2>
       <p>
-        <strong>{brief.verdict}</strong> — {report.reasons[0]}
+        <strong>{brief.verdict}</strong> — {plainDecisionReason(report.reasons[0] ?? "")}
       </p>
       <p className="muted">Verify every citation against the original document. This is not a guarantee of compliance or tender success.</p>
       <BriefSection title="Recommendation reasons" items={brief.reasons} onJump={onJump} />

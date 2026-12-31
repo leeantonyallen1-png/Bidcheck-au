@@ -1,4 +1,5 @@
 import { parseAuDate } from "./parser";
+import { parseClock } from "./normalised-date";
 import { shortDateLabel } from "./report-facts";
 import { formatCitation } from "./report-facts";
 import { MISSING_ADDENDUM_WARNING, type AnalysisReport } from "./types";
@@ -177,7 +178,7 @@ function dateEvent(options: {
 }): string | null {
   const date = parseAuDate(options.value);
   if (!date) return null;
-  const time = parseClock(options.value);
+  const time = parseClock(`${options.value}`);
   const zone = zoneId(options.timezone);
   const start = time
     ? `${zone ? `DTSTART;TZID=${zone}` : "DTSTART"}:${compactDate(date)}T${pad(time.hours)}${pad(time.minutes)}00`
@@ -216,17 +217,6 @@ function allDayEvent(options: {
     `DESCRIPTION:${escapeIcs(options.description)}`,
     "END:VEVENT",
   ].join("\r\n");
-}
-
-function parseClock(value: string): { hours: number; minutes: number } | null {
-  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-  if (!match) return null;
-  let hours = Number(match[1]);
-  const minutes = Number(match[2] ?? "0");
-  const meridiem = match[3].toLowerCase();
-  if (meridiem === "pm" && hours < 12) hours += 12;
-  if (meridiem === "am" && hours === 12) hours = 0;
-  return { hours, minutes };
 }
 
 function zoneId(label: string | null | undefined): string | null {

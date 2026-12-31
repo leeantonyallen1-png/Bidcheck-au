@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { buildDecisionBrief } from "./decision-brief";
+import { isoDateFromValue } from "./normalised-date";
 import { buildTenderIcs } from "./ics";
 import { buildXlsx } from "./xlsx";
 import { FICTIONAL_SAMPLE_LABEL, type AnalysisReport } from "./types";
@@ -55,11 +56,11 @@ export function actionChecklistRows(report: AnalysisReport): string[][] {
   const questions = report.dates.find((item) => item.id === "questions")?.value ?? close;
   const label = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
   const rows: Array<[string, string, string, string, string, string, string]> = [
-    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", isoDate(close), item.status === "pass" ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.missing.map((item) => [item.title, "Bid manager", "1", isoDate(questions), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.preAward.map((item) => [item.title, "Commercial manager", "2", "Before award", item.status === "pass" ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.mandatory.map((item) => [item.title, "Estimator", "1", isoDateFromValue(close), actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.missing.map((item) => [item.title, "Bid manager", "1", isoDateFromValue(questions) || isoDateFromValue(close), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.preAward.map((item) => [item.title, "Commercial manager", "2", "Before award", actionDone(item) ? "Done" : "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
     ...brief.postAward.map((item) => [item.title, "Project manager", "3", "Before commencement", "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
-    ...brief.commercial.map((item) => [item.title, "Commercial manager", item.status === "high" ? "1" : "2", isoDate(questions), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
+    ...brief.commercial.map((item) => [item.title, "Commercial manager", item.status === "high" ? "1" : "2", isoDateFromValue(questions) || isoDateFromValue(close), "Open", citationLabel(item), label] as [string, string, string, string, string, string, string]),
   ];
   return [
     ["Action", "Owner", "Priority", "Due date", "Status", "Source", "Label"],
@@ -150,14 +151,9 @@ export function handoffCalendar(report: AnalysisReport): string {
   return ics.replace("BEGIN:VCALENDAR", `BEGIN:VCALENDAR\nX-WR-CALNAME:${FICTIONAL_SAMPLE_LABEL}`);
 }
 
-function isoDate(value: string): string {
-  const named = value.match(/\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d{2})\b/i);
-  if (!named) return "";
-  const months: Record<string, string> = {
-    january: "01", february: "02", march: "03", april: "04", may: "05", june: "06",
-    july: "07", august: "08", september: "09", october: "10", november: "11", december: "12",
-  };
-  return `${named[3]}-${months[named[2].toLowerCase()]}-${named[1].padStart(2, "0")}`;
+function actionDone(item: { title: string; status?: string; detail: string }): boolean {
+  if (item.status !== "pass") return false;
+  return !/\b(?:complete|sign|submit|attach|lodge|prepare)\b/i.test(`${item.title} ${item.detail}`);
 }
 
 function matrixRow(priority: number, section: string, item: { title: string; status?: string; detail: string; citation: AnalysisReport["compliance"][number]["citation"]; evidence: string }, label: string): string[] {

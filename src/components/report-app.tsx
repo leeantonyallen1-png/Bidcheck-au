@@ -444,7 +444,7 @@ export function ReportApp({
 
       {locked ? null : <DecisionBriefPanel report={report} />}
 
-      {report.hardBlockerOverride && report.hardBlockers?.length ? (
+      {!report.preview && report.hardBlockerOverride && report.hardBlockers?.length ? (
         <section className="card hard-blocker-banner" role="alert">
           <h2>NO-GO: a mandatory submission requirement cannot be met</h2>
           <p>
@@ -467,7 +467,7 @@ export function ReportApp({
       {report.incompletePack || report.missingDocuments ? (
         <section className="card missing-docs-card" role="alert">
           <h2>{INCOMPLETE_PACK_LABEL}</h2>
-          <p>{report.missingDocuments?.detail ?? "Referenced pack documents are missing. Verify them before lodgement."}</p>
+          <p>{report.missingDocuments?.detail ?? "Referenced pack documents are missing. Verify them before lodgement."} This is not a pass.</p>
           <ul className="icon-list">
             {(report.missingDocuments?.references ?? []).map((reference) => (
               <li key={reference}>
@@ -480,10 +480,10 @@ export function ReportApp({
       ) : null}
 
       <section className="report-hero" id="summary">
-        <ScoreArc score={report.score} verdict={report.verdict} />
+        <ScoreArc score={report.score} verdict={report.preview ? "CONDITIONAL" : report.verdict} />
         <div>
-          <span className={`badge ${report.verdict}`}>
-            {report.verdict}
+          <span className={`badge ${report.preview ? "CONDITIONAL" : report.verdict}`}>
+            {report.preview ? "Preliminary" : report.verdict}
           </span>
           {sampleLanding ? (
             <>
@@ -533,7 +533,9 @@ export function ReportApp({
             {close.timezone || report.timezoneLabel || "Closing"}
           </div>
           <strong>{close.value}</strong>
-          {close.closed ? (
+          {report.preview ? (
+            <em>Preliminary date — paid analysis verifies the close</em>
+          ) : close.closed ? (
             <em className="closed-badge">CLOSED</em>
           ) : close.daysLeft !== null ? (
             <em className="nums">{close.daysLeft} days left</em>
@@ -553,8 +555,8 @@ export function ReportApp({
             <AlertTriangle size={16} strokeWidth={1.75} />
             High Red Flags
           </div>
-          <strong className="nums">{highFlags}</strong>
-          {highFlags > 0 ? <em className="flag-pill">HIGH</em> : <em style={{ color: "var(--go)" }}>None high</em>}
+          <strong className="nums">{locked ? "—" : highFlags}</strong>
+          {locked ? <em>Preliminary — withheld until paid analysis</em> : highFlags > 0 ? <em className="flag-pill">HIGH</em> : <em style={{ color: "var(--go)" }}>None high</em>}
         </article>
         <article className="fact">
           <div className="fact-label">
@@ -598,7 +600,7 @@ export function ReportApp({
         <section className="card unlock-card">
           <h2>Unlock the full tender brief</h2>
           <p>
-            This preview shows the Go/No-Go score, AWST closing date and red-flag count. Unlock the
+            This unpaid preview is a preliminary parser signal. It does not show a definitive verdict, closed status, or exact red-flag and returnable counts. The paid analysis verifies every item. Unlock the
             compliance matrix, page citations, returnable schedules, AI briefing notes and exports.
           </p>
           <div className="action-group" style={{ justifyContent: "flex-start", marginTop: 12 }}>
@@ -800,17 +802,20 @@ export function ReportApp({
                       <strong>{item.name}</strong>
                       {item.required ? " · required" : " · if applicable"}
                       {item.custom ? " · custom" : ""}
+                      {item.suggestedOwner ? ` · suggested owner ${item.suggestedOwner}` : ""}
+                      {item.suggestedDueDate ? ` · suggested due ${item.suggestedDueDate}` : item.dueDate ? " · user-assigned due date" : ""}
                       <div className="cite">{item.citation ? citeLabel(item.citation, report) : "Added on this device"}</div>
                       <div className="schedule-fields">
                         <input
                           type="text"
                           value={item.owner}
-                          placeholder="Assign owner"
+                          placeholder="Suggested owner: Estimator"
                           onChange={(event) => updateSchedule(item.id, { owner: event.target.value })}
                         />
                         <input
                           type="date"
                           value={item.dueDate}
+                          title={item.dueDate ? "User-assigned due date" : "Suggested due date: tender closing"}
                           onChange={(event) => updateSchedule(item.id, { dueDate: event.target.value })}
                         />
                       </div>

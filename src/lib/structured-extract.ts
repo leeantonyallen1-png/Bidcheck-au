@@ -11,6 +11,10 @@ export type CitedItem = {
   clause?: string | null;
   stage?: ItemStage;
   required?: boolean;
+  profileCheck?: "public_liability" | "workers_compensation" | "professional_indemnity" | "electrical_licence" | "plumbing_licence" | "builder_registration" | "document";
+  thresholdMillions?: number | null;
+  name?: string;
+  explanation?: string;
 };
 
 export type CitedDate = {
@@ -193,18 +197,18 @@ async function runSection(section: ExtractionSection, dossier: string): Promise<
 
 function sectionPrompt(section: ExtractionSection, dossier: string): string {
   const schemas: Record<ExtractionSection, string> = {
-    submission: `{"mandatorySubmission":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":true}],"returnables":[{"name":"","description":"","text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":"required"}]}`,
-    conditions: `{"preAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"pre_award","required":true}],"postAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"post_award","required":true}],"missingDocuments":[{"text":"","quote":"","file":"","page":1,"clause":""}]}`,
-    dates: `{"tenderTitle":{"value":"","quote":"","file":"","page":1,"clause":""},"reference":{"value":"","quote":"","file":"","page":1,"clause":""},"issuingOrganisation":{"value":"","quote":"","file":"","page":1,"clause":""},"headContractPrincipal":{"value":"","quote":"","file":"","page":1,"clause":""},"contractForm":{"value":"","quote":"","file":"","page":1,"clause":""},"principal":"","dates":{"closing":{"effective":"","time":"","timezone":"","superseded":[],"changedBy":null,"quote":"","file":"","page":1,"clause":"","mandatory":true},"questions":null,"siteVisit":{"effective":"","mandatory":false,"timezone":"","quote":"","file":"","page":1,"clause":""},"validity":null,"contractTerm":null},"otherDates":[{"type":"issue|briefing|validity|commencement|completion|other","label":"","effective":"","mandatory":false,"quote":"","file":"","page":1,"clause":""}],"evaluation":[{"criterion":"","effective":"","superseded":null,"changedBy":null,"text":"","quote":"","file":"","page":1,"clause":""}]}`,
+    submission: `{"mandatorySubmission":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":true,"profileCheck":"document|public_liability|workers_compensation|professional_indemnity|electrical_licence|plumbing_licence|builder_registration","thresholdMillions":null}],"returnables":[{"name":"","description":"","text":"","quote":"","file":"","page":1,"clause":"","stage":"submission","required":"required"}]}`,
+    conditions: `{"preAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"pre_award","required":true,"profileCheck":"document"}],"postAward":[{"text":"","quote":"","file":"","page":1,"clause":"","stage":"post_award","required":true,"profileCheck":"document"}],"missingDocuments":[{"name":"","explanation":"","text":"","quote":"","file":"","page":1,"clause":""}]}`,
+    dates: `{"tenderTitle":{"value":"","quote":"","file":"","page":1,"clause":""},"reference":{"value":"","quote":"","file":"","page":1,"clause":""},"issuingOrganisation":{"value":"","quote":"","file":"","page":1,"clause":""},"headContractPrincipal":{"value":"","quote":"","file":"","page":1,"clause":""},"contractForm":{"value":"","quote":"","file":"","page":1,"clause":""},"principal":"","dates":{"closing":{"effective":"","time":"","timezone":"","superseded":[],"changedBy":null,"quote":"","file":"","page":1,"clause":"","mandatory":true},"questions":null,"siteVisit":{"effective":"","time":"","timezone":"","mandatory":false,"quote":"","file":"","page":1,"clause":""},"validity":null,"contractTerm":null},"otherDates":[{"type":"issue|briefing|validity|commencement|completion|other","label":"","effective":"","time":"","timezone":"","mandatory":false,"quote":"","file":"","page":1,"clause":""}],"evaluation":[{"criterion":"","effective":"","superseded":null,"changedBy":null,"text":"","quote":"","file":"","page":1,"clause":""}]}`,
     commercial: `{"commercialRisks":[{"title":"","text":"","severity":"high|medium|low","action":"","quote":"","file":"","page":1,"clause":"","stage":"commercial"}]}`,
   };
   const definitions: Record<ExtractionSection, string> = {
     submission:
-      "This call extracts mandatory submission only. Mandatory submission means anything that must be done or supplied with the tender, including appendices, footnotes and returnable tables, as amended by addenda. Return one item per distinct obligation and keep thresholds, quantities, signatures and time limits. Exclude optional, desirable and for-information items, or return them with required false. Each returnable needs a short document name, a separate description, required status required|conditional|optional, and stage submission. Do not list individual pricing-table line items as separate returnables; nest them under the parent pricing schedule.",
+      "This call extracts mandatory submission only. Mandatory submission means anything that must be done or supplied with the tender, including appendices, footnotes and returnable tables, as amended by addenda. Return one item per distinct obligation and keep thresholds, quantities, signatures and time limits. Exclude optional, desirable and for-information items, or return them with required false. Set profileCheck to the capability being tested, or document when the tenderer must complete, sign, submit or attach a document. Each returnable needs a short document name, a separate description, required status required|conditional|optional, and stage submission. Do not list individual pricing-table line items as separate returnables; nest them under the parent pricing schedule.",
     conditions:
-      "This call extracts pre-award, post-award and missing documents only. Pre-award means after closing and before award. Post-award means after award or before or during performance. Do not put mandatory submission items here. Do not put commercial risks here. Return one item per distinct obligation.",
+      "This call extracts pre-award, post-award and missing documents only. Pre-award means after closing and before award. Post-award means after award or before or during performance. Do not put mandatory submission items here. Do not put commercial risks here. Return one item per distinct obligation. For each missing document return a short name and a separate explanation.",
     dates:
-      "This call extracts identification, dates and evaluation only. issuingOrganisation is the party inviting tenders and receiving submissions. headContractPrincipal is the separate end client if different. A questions deadline is not the tender closing date. Carry whether a site visit is mandatory. Quote enough adjacent text for short evaluation table rows, or quote the whole row. Evaluation weights should be complete.",
+      "This call extracts identification, dates and evaluation only. issuingOrganisation is the party inviting tenders and receiving submissions. headContractPrincipal is the separate end client if different. A questions deadline is not the tender closing date. Put the calendar date in effective, the clock time in time, and the timezone in timezone. Carry whether a site visit is mandatory. Quote enough adjacent text for short evaluation table rows, or quote the whole row. Evaluation weights should be complete.",
     commercial:
       "This call extracts commercial risks only. Commercial risks belong only in commercial risks, not in post-award obligations. Give each risk a short title, severity high|medium|low, and a suggested mitigation or clarification action.",
   };
@@ -464,7 +468,27 @@ function itemShape(value: unknown, stage?: ItemStage): CitedItem | null {
     clause: typeof item.clause === "string" ? item.clause : null,
     stage: declared,
     required: item.required === false ? false : true,
+    profileCheck: profileCheckOf(item.profileCheck, text),
+    thresholdMillions: typeof item.thresholdMillions === "number" ? item.thresholdMillions : null,
+    name: typeof item.name === "string" ? item.name : undefined,
+    explanation: typeof item.explanation === "string" ? item.explanation : undefined,
   };
+}
+
+function profileCheckOf(value: unknown, text: string): CitedItem["profileCheck"] {
+  if (
+    value === "public_liability" ||
+    value === "workers_compensation" ||
+    value === "professional_indemnity" ||
+    value === "electrical_licence" ||
+    value === "plumbing_licence" ||
+    value === "builder_registration" ||
+    value === "document"
+  ) {
+    return value;
+  }
+  if (/\b(?:complete|sign|submit|attach|lodge|prepare)\b/i.test(text)) return "document";
+  return "document";
 }
 
 function returnableItems(value: unknown): CitedReturnable[] {

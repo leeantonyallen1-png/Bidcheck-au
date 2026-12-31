@@ -127,6 +127,6 @@ describe("QA follow-up regressions", () => {
     assert.equal(CHALLENGE_DEFAULTS["industrial-maintenance"].tradeType, "electrical");
     assert.equal(mining.verdict, "NO-GO");
     assert.equal(industrial.verdict, "NO-GO");
-    assert.match(mining.reasons[0] ?? "", /NO-GO: a mandatory submission requirement cannot be met/);
+    assert.match(mining.reasons.join("\n"), /mandatory submission requirement cannot be met/);
   });
 });

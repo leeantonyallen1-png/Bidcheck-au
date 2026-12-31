@@ -1,3 +1,4 @@
+import { isoDateFromValue } from "./normalised-date";
 import type { AnalysisReport, ScheduleItem } from "./types";
 
 export type ScheduleTrackState = {
@@ -6,7 +7,11 @@ export type ScheduleTrackState = {
   dueDate: string;
 };
 
-export type TrackedSchedule = ScheduleItem & ScheduleTrackState & { custom?: boolean };
+export type TrackedSchedule = ScheduleItem & ScheduleTrackState & {
+  custom?: boolean;
+  suggestedOwner?: string | null;
+  suggestedDueDate?: string | null;
+};
 
 export type ScheduleTracker = {
   states: Record<string, ScheduleTrackState>;
@@ -44,11 +49,19 @@ export function saveScheduleTracker(reportId: string, tracker: ScheduleTracker):
 }
 
 export function trackedSchedules(report: AnalysisReport, tracker: ScheduleTracker): TrackedSchedule[] {
-  return [...report.schedules, ...tracker.custom].map((item) => ({
-    ...item,
-    ...(tracker.states[item.id] ?? emptyTrackState()),
-    custom: tracker.custom.some((custom) => custom.id === item.id),
-  }));
+  const suggestedDue = isoDateFromValue(report.dates.find((date) => date.id === "closing")?.value ?? "");
+  return [...report.schedules, ...tracker.custom].map((item) => {
+    const state = tracker.states[item.id] ?? emptyTrackState();
+    return {
+      ...item,
+      ...state,
+      owner: state.owner,
+      dueDate: state.dueDate || suggestedDue,
+      suggestedOwner: state.owner ? null : "Estimator",
+      suggestedDueDate: state.dueDate ? null : suggestedDue || null,
+      custom: tracker.custom.some((custom) => custom.id === item.id),
+    };
+  });
 }
 
 function migrateLegacyChecks(reportId: string, parsed?: Record<string, unknown>): ScheduleTracker {

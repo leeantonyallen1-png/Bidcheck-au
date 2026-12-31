@@ -1,4 +1,5 @@
 import { extractEvaluationCriteria } from "./evaluation";
+import { normaliseDateParts } from "./normalised-date";
 import { parseAuDate, type ParsedTender } from "./parser";
 import { verifyQuoteDetailed } from "./quote-verify";
 import type { CitedItem, CitedReturnable, CitedRisk, StructuredExtraction } from "./structured-extract";
@@ -103,13 +104,15 @@ export function mergeStructuredExtraction(
 export function missingFromExtraction(extraction: StructuredExtraction, pages: PageText[]) {
   const cited = extraction.missingDocuments.flatMap((item) => {
     const citation = verifyQuoteDetailed(pages, item)?.citation ?? null;
-    return citation ? [{ text: item.text, citation }] : [];
+    const name = item.name?.trim() || item.text;
+    const explanation = item.explanation?.trim() || item.text;
+    return citation ? [{ text: name, citation, name, explanation }] : [];
   });
   if (!cited.length) return null;
   return {
     title: "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS",
     detail: "The tender refers to documents that were not supplied. This is not a pass.",
-    references: cited.map((item) => item.text),
+    references: cited.map((item) => item.name ?? item.text),
     citation: cited[0]?.citation ?? null,
     items: cited,
   };
@@ -162,6 +165,7 @@ function verifiedItems(
       detail: item.quote,
       findingClass: stageToFinding(reconcileStage(item, findingClass)),
       citation,
+      profileCheck: item.profileCheck ?? "document",
     }];
   });
 }
@@ -235,11 +239,14 @@ function mergeDates(
     if (rule && parseAuDate(rule.value) && parseAuDate(extracted.effective) && parseAuDate(rule.value)?.getTime() !== parseAuDate(extracted.effective)?.getTime()) {
       console.info("Rule date disagreement", id);
     }
+    const normalised = normaliseDateParts(extracted.effective, extracted.time, extracted.timezone ?? rule?.timezone, extracted.quote);
     const item: DateItem = {
       id,
       label,
-      value: extracted.effective,
-      timezone: extracted.timezone ?? rule?.timezone ?? null,
+      value: normalised.display || extracted.effective,
+      timezone: normalised.timezone ?? extracted.timezone ?? rule?.timezone ?? null,
+      date: normalised.date,
+      time: normalised.time,
       mandatory: extracted.mandatory ?? (id === "closing" || (id === "briefing" && /mandatory/i.test(extracted.quote))),
       citation,
       calendarNote: null,
@@ -257,11 +264,14 @@ function mergeDates(
     if (!citation) continue;
     const id = extra.type === "validity" ? "validity" : extra.type || extra.label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     if (next.some((item) => item.id === id && item.value === extra.effective)) continue;
+    const normalised = normaliseDateParts(extra.effective, extra.time, extra.timezone, extra.quote);
     next.push({
       id,
       label: extra.label,
-      value: extra.effective,
-      timezone: extra.timezone ?? null,
+      value: normalised.display || extra.effective,
+      timezone: normalised.timezone ?? extra.timezone ?? null,
+      date: normalised.date,
+      time: normalised.time,
       mandatory: extra.mandatory ?? false,
       citation,
       calendarNote: null,

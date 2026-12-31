@@ -94,38 +94,61 @@ function originalIndex(pageText: string, normalisedHaystack: string, normalisedI
 }
 
 function governingClause(pageText: string, quoteIndex: number, claimed?: string | null): string | null {
-  const before = pageText.slice(0, Math.max(0, quoteIndex));
-  const heading = nearestHeading(before) ?? nearestHeading(pageText.slice(Math.max(0, quoteIndex - 240), quoteIndex + 80));
-  if (claimed && heading && headingsMatch(claimed, heading)) return heading;
-  if (claimed && quoteGovernedBy(pageText, quoteIndex, claimed)) return claimed;
-  return heading;
+  const index = clauseIndex(pageText);
+  const enclosing = [...index].reverse().find((entry) => entry.offset <= quoteIndex) ?? null;
+  if (claimed && enclosing && headingsMatch(claimed, enclosing.label)) return formatClause(enclosing, index);
+  if (claimed && index.some((entry) => headingsMatch(claimed, entry.label) && entry.offset <= quoteIndex)) {
+    const hit = [...index].reverse().find((entry) => headingsMatch(claimed, entry.label) && entry.offset <= quoteIndex);
+    if (hit) return formatClause(hit, index);
+  }
+  if (enclosing) return formatClause(enclosing, index);
+  return null;
 }
 
-function nearestHeading(text: string): string | null {
+type ClauseHit = { label: string; offset: number; parent: string | null };
+
+function clauseIndex(pageText: string): ClauseHit[] {
   const pattern =
-    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|AD|Addendum)\s*[-.]?\s*[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|[A-Z]{1,3}\d+(?:\.\d+)+|\d+(?:\.\d+){1,3})\b/gi;
-  let last: string | null = null;
+    /(?:^|\n)\s*((?:Clause|Appendix|Annexure|Schedule|Table|Footnote|Addendum)\s+[A-Z0-9]+(?:[.\-][A-Z0-9]+)*|(?:AD)[-.\s]?\d+(?:\.\d+)*|[A-Z]\d+(?:\.\d+)*|\d+(?:\.\d+){1,3})(?=\s|[.:)\-]|$)/gi;
+  const hits: ClauseHit[] = [];
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(text))) {
-    const value = match[1].replace(/\s+/g, " ").trim();
-    if (isCrossReference(text, match.index, value)) continue;
-    last = value;
+  while ((match = pattern.exec(pageText))) {
+    const label = match[1].replace(/\s+/g, " ").trim();
+    if (!isClauseIdentifier(label)) continue;
+    if (isCrossReference(pageText, match.index, label)) continue;
+    const parent = [...hits].reverse().find((entry) => isParentHeading(entry.label))?.label ?? null;
+    hits.push({ label, offset: match.index, parent });
   }
-  return last;
+  return hits;
+}
+
+function isClauseIdentifier(label: string): boolean {
+  if (/^(?:the|and|for|with|from|this|that|see|under)$/i.test(label)) return false;
+  return /(?:\d|[A-Z]\d|Appendix|Annexure|Schedule|Table|Footnote|Addendum|Clause|AD)/i.test(label);
+}
+
+function isParentHeading(label: string): boolean {
+  return /^(?:Appendix|Annexure|Schedule|Table|Addendum)\b/i.test(label);
+}
+
+function formatClause(hit: ClauseHit, index: ClauseHit[]): string {
+  if (hit.parent && !isParentHeading(hit.label) && index.some((entry) => entry.label === hit.parent)) {
+    return `${hit.parent} · ${hit.label}`;
+  }
+  return hit.label;
 }
 
 function isCrossReference(text: string, index: number, value: string): boolean {
-  const window = text.slice(Math.max(0, index - 24), index + value.length + 24).toLowerCase();
-  return /\b(?:see|refer(?:s|red)? to|in accordance with|under)\b/.test(window);
+  const lineStart = text.lastIndexOf("\n", index) + 1;
+  const line = text.slice(lineStart, text.indexOf("\n", index) >= 0 ? text.indexOf("\n", index) : text.length);
+  const before = text.slice(Math.max(0, index - 40), index).toLowerCase();
+  if (/\b(?:see|refer(?:s|red)? to|in accordance with|under)\b/.test(before)) return true;
+  if (/^\s*(?:see|refer(?:s|red)? to|in accordance with)\b/i.test(line) && line.toLowerCase().includes(value.toLowerCase())) return true;
+  return false;
 }
 
 function headingsMatch(left: string, right: string): boolean {
   return normalise(left) === normalise(right) || normalise(left).includes(normalise(right)) || normalise(right).includes(normalise(left));
-}
-
-function quoteGovernedBy(pageText: string, quoteIndex: number, claimed: string): boolean {
-  const before = pageText.slice(0, quoteIndex);
-  return normalise(before).includes(normalise(claimed)) || normalise(pageText.slice(quoteIndex, quoteIndex + 80)).includes(normalise(claimed));
 }
 
 function sameFile(pageFile: string | undefined, claimFile: string | undefined): boolean {
