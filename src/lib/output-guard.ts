@@ -1,5 +1,6 @@
 const DOUBLED = /\b(\w+) \1\b/i;
 const PREFIX = /^(Complete|Prepare|Submit|Provide)( and sign)? [A-Z][a-z]+/;
+const TWO_IMPERATIVES = /^(Sign and lodge|Complete and sign|Complete|Prepare|Submit|Provide)\s+(Submit|Complete|Provide|Prepare|Sign|Verify|Enclose|Acknowledge|Signed)\b/i;
 const REPEATED_ZONE = /\b(AWST|ACST|ACDT|AEST|AEDT)\b(?:\s*[·•,]\s*|\s+)\1\b/i;
 
 export function outputGuardIssues(value: string): string[] {
@@ -7,6 +8,7 @@ export function outputGuardIssues(value: string): string[] {
   if (!value) return issues;
   if (DOUBLED.test(value)) issues.push("doubled word");
   if (PREFIX.test(value.trim())) issues.push("verb prefix");
+  if (TWO_IMPERATIVES.test(value.trim())) issues.push("two imperatives");
   if (REPEATED_ZONE.test(value)) issues.push("repeated timezone");
   return issues;
 }
@@ -16,6 +18,8 @@ export function repairOutput(value: string, label = "output"): string {
   let next = value;
   const before = next;
   next = next.replace(/^(Complete|Prepare|Submit|Provide)(?: and sign)?\s+(?=[A-Z][a-z]+)/, "");
+  next = next.replace(/^(Sign and lodge|Complete and sign)\s+(?=(Submit|Complete|Provide|Prepare|Sign|Verify|Enclose|Acknowledge|Signed)\b)/i, "");
+  next = next.replace(/^Sign and lodge Signed\s+/i, "Sign and lodge ");
   let previous = "";
   while (previous !== next) {
     previous = next;

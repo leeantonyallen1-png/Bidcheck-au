@@ -202,6 +202,9 @@ export type AnalysisReport = {
   pagesNotAnalysed?: number;
   unreadPages?: string[];
   evaluationCriteria?: EvaluationCriterion[];
+  actionRegister?: import("./handoff-register").ActionRegisterRow[];
+  registerMode?: "onepass" | "v21";
+  registerUsage?: { mode: "onepass" | "v21"; inputTokens: number; outputTokens: number; estimatedCostUsd: number; modelMs: number; rows: number };
   assessmentDate?: string;
   jurisdiction?: string | null;
   tenderPortal?: string | null;

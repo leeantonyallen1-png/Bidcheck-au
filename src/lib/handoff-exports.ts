@@ -9,6 +9,12 @@ import { FICTIONAL_SAMPLE_LABEL, type AnalysisReport } from "./types";
 export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
   const label = report.fictionalSample || report.source === "sample" ? FICTIONAL_SAMPLE_LABEL : "";
   const register = buildActionRegister(report);
+  if (report.registerMode === "onepass") {
+    return [
+      ["Requirement", "Clause", "Document", "Page", "Status", "Evidence", "Response reference", "Label"],
+      ...register.map((row) => [row.requirement, row.clause, row.document, row.page, row.status, row.evidenceQuote, row.id, label]),
+    ];
+  }
   return [
     ["Requirement", "Clause", "Document", "Page", "Status", "Evidence", "Response reference", "Label"],
     ...report.compliance.map((item) => {
@@ -29,7 +35,8 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
       item.citation?.clause ?? "",
       item.citation?.fileName ?? report.fileName,
       item.citation?.page ? String(item.citation.page) : "",
-      item.description?.startsWith("N/A") ? "n/a" : item.requiredStatus === "optional" ? "optional" : item.requiredStatus === "conditional" || !item.required ? "conditional" : "required",
+      register.find((entry) => entry.requirement.toLowerCase().includes(item.name.toLowerCase()) || item.name.toLowerCase().includes(entry.requirement.toLowerCase()))?.status
+        ?? (item.description?.startsWith("N/A") ? "n/a" : item.requiredStatus === "optional" ? "optional" : item.requiredStatus === "conditional" || !item.required ? "conditional" : "required"),
       item.citation?.excerpt ?? "",
       item.id,
       label,
