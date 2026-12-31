@@ -12,6 +12,7 @@ import { isOptionalRequirement } from "./modality";
 import { clauseFromMatch } from "./quote-verify";
 import { extractEvaluationCriteria, type EvaluationCriterion } from "./evaluation";
 import { extractObligations, type ExtractedObligation } from "./requirement-extract";
+import { deriveTitle } from "./derive-title";
 import type {
   Citation,
   CompanyProfile,
@@ -351,36 +352,15 @@ function extractTitle(pages: PageText[], text: string): string {
 }
 
 function cleanTitle(value: string): string {
-  const cleaned = value
-    .replace(/\s+/g, " ")
-    .replace(/[·|]+/g, " ")
-    .replace(/\s*(?:Deadline|Address for Delivery|Closing)\s*:.*$/i, "")
-    .replace(/^(?:Request for Tender|Invitation to Tender|Invitation to Quote|Subcontract(?:or)? Invitation|Conditions of Tendering|Returnable Schedules)\s*[:\-]?\s*/i, "")
-    .replace(/\b(?:fictitious|fictional sample|for testing only|for testing|sample only|not a live tender|not real|any resemblance)[^.]*\.?/gi, "")
-    .replace(/\bAll Organisations, Sites, Licence References, Contacts and Dates\b[^.]*\.?/gi, "")
-    .split(/(?<=\.)\s+/)[0]
-    .replace(/^(?:FICTIONAL SAMPLE[^.]*\.?\s*)/i, "")
-    .trim();
-  return clipTitle(titleCase(cleaned));
-}
-
-function titleCase(value: string): string {
-  return value.replace(/\b([A-Za-z][A-Za-z'’-]*)\b/g, (word) => {
-    if (/^(of|and|the|for|to|in|on|a|an)$/i.test(word)) return word.toLowerCase();
-    if (/^[A-Z0-9-]{2,}$/.test(word)) return word;
-    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-  }).replace(/^[a-z]/, (letter) => letter.toUpperCase());
+  return deriveTitle(value);
 }
 
 export function clipTitle(value: string): string {
-  if (value.length <= 140) return value;
-  const slice = value.slice(0, 139);
-  const space = slice.lastIndexOf(" ");
-  return `${(space > 12 ? slice.slice(0, space) : slice).trim()}…`;
+  return deriveTitle(value);
 }
 
 export function finaliseTitle(value: string): string {
-  return cleanTitle(value);
+  return deriveTitle(value);
 }
 
 function extractPrincipal(pages: PageText[], text: string): string {

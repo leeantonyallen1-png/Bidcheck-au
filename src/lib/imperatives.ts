@@ -29,6 +29,12 @@ export const IMPERATIVE_VERBS = [
   "Check",
   "Record",
   "Decide",
+  "Verify",
+  "Enclose",
+  "Mark",
+  "Rely",
+  "Fill",
+  "Open",
 ];
 
 const VERB = IMPERATIVE_VERBS.join("|");

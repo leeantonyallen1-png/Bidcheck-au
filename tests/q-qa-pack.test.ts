@@ -116,7 +116,7 @@ describe("Q QA multi-file pack", () => {
     assert.match(summary, /Addendum-1-Fictional\.pdf · Page 1/);
     assert.match(csv, /Addendum-1-Fictional\.pdf/);
     assert.match(pdfText, /Addendum-1-Fictional\.pdf/);
-    assert.match(ics, /Addendum-1-Fictional\.pdf/);
+    assert.match(ics.replace(/\r\n[ \t]/g, ""), /Addendum-1-Fictional\.pdf/);
 
     const unfoldedIcs = ics.replace(/\r\n[ \t]/g, "");
     assert.match(unfoldedIcs, /20270222/);
@@ -139,7 +139,7 @@ describe("Q QA multi-file pack", () => {
     assert.match(unfoldedIcs, /SUMMARY:\[PROVISIONAL — MISSING ADDENDUM\] /);
     assert.match(csv, /19 February 2027/);
     assert.match(csv, /Changed by Addendum 1/);
-    assert.match(pdfText, /19 February 2027/);
+    assert.match(pdfText.replace(/\s+/g, " "), /19 February 2027/);
     assert.match(pdfText, /Changed by Addendum 1/);
 
     const source = [

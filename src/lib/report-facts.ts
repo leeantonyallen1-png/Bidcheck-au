@@ -1,3 +1,4 @@
+import { formatDateTime } from "./format-datetime";
 import { portalLabel } from "./tender-portal";
 import type { AnalysisReport } from "./types";
 
@@ -80,32 +81,11 @@ export function summaryCounts(report: {
 }
 
 export function dateCardLabel(item: AnalysisReport["dates"][number]): string {
-  const base = shortDateLabel(item.value);
-  const time = item.time && !new RegExp(item.time.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*"), "i").test(base)
-    ? item.time
-    : !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(base) && item.citation?.excerpt
-      ? item.citation.excerpt.match(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i)?.[0] ?? null
-      : null;
-  const hasTime = Boolean(item.time) || /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:[01]?\d|2[0-3]):[0-5]\d\b/i.test(`${item.value} ${base}`);
-  const zoneToken = hasTime ? item.timezone?.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null : null;
-  const zone = zoneToken && !new RegExp(`\\b${zoneToken}\\b`, "i").test(base) ? zoneToken : null;
-  return [base, time, zone].filter(Boolean).join(" · ");
+  return formatDateTime(item, item.timezone);
 }
 
 export function shortDateLabel(value: string): string {
-  const time = value.match(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i)?.[1]?.replace(/\s+/g, "")
-    ?? value.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/)?.[0]
-    ?? null;
-  const zone = value.match(/\b(AWST|ACST|ACDT|AEST|AEDT)\b/i)?.[1]?.toUpperCase() ?? null;
-  const named = value.match(
-    /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2}\b/i,
-  )?.[0]?.replace(/\s+/g, " ").trim();
-  if (named) return [time, zone, named].filter(Boolean).join(" · ");
-  const iso = value.match(/\b(20\d{2}-\d{2}-\d{2})\b/)?.[1];
-  if (iso) return [time, zone, iso].filter(Boolean).join(" · ");
-  const slash = value.match(/\b\d{1,2}[\/.]\d{1,2}[\/.]20\d{2}\b/)?.[0];
-  if (slash) return [time, zone, slash].filter(Boolean).join(" · ");
-  return value.replace(/\s+/g, " ").trim();
+  return formatDateTime(value);
 }
 
 export function formatCitation(
@@ -140,10 +120,7 @@ export function supersededDateWording(item: AnalysisReport["dates"][number]): st
   const current = dateCardLabel(item);
   const previousList = (item.supersededValues?.length ? item.supersededValues : item.supersededValue ? [item.supersededValue] : [])
     .map((value) => {
-      const label = shortDateLabel(value);
-      const time = item.time && !/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(label) ? item.time : null;
-      const zone = item.timezone && !label.toUpperCase().includes(item.timezone.replace(/\s*\(.*\)$/, "").toUpperCase()) ? item.timezone : null;
-      return [label, time, zone].filter(Boolean).join(" · ");
+      return formatDateTime({ value, time: item.time, timezone: item.timezone }, item.timezone);
     })
     .filter(Boolean);
   const changed = item.supersededBy ? ` Changed by ${item.supersededBy}.` : "";
@@ -303,7 +280,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
       );
     } else {
       nextActions.push(
-        `Diary the mandatory site briefing: ${shortDateLabel(briefing.value)}${briefing.timezone ? ` · ${briefing.timezone}` : ""}.`,
+        `Diary the mandatory site briefing: ${formatDateTime(briefing, briefing.timezone)}.`,
       );
     }
   }
@@ -313,9 +290,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
       nextActions.push("The clarification deadline has passed.");
     } else {
       nextActions.push(
-        `Submit clarification questions through ${portalLabel(report.tenderPortal)} before the Q&A cutoff: ${shortDateLabel(questions.value)}${
-          questions.timezone ? ` · ${questions.timezone}` : ""
-        }.`,
+        `Submit clarification questions through ${portalLabel(report.tenderPortal)} before the Q&A cutoff: ${formatDateTime(questions, questions.timezone)}.`,
       );
     }
   }
@@ -431,7 +406,7 @@ export function bidMeetingSummary(report: AnalysisReport): string {
     report.hardBlockerOverride
       ? `Verdict: NO-GO (Hard Blocker Override) · ${report.score}/100`
       : `Verdict: ${report.verdict} · ${report.score}/100`,
-    `Closing: ${close.value}${close.timezone && !close.value.includes(close.timezone) ? ` ${close.timezone}` : ""}${
+    `Closing: ${close.value}${
       close.closed ? " · CLOSED" : close.daysLeft !== null ? ` · ${close.daysLeft} days left` : ""
     }`,
     closing?.citation ? `Closing source: ${formatCitation(closing.citation, multiFile)}` : null,

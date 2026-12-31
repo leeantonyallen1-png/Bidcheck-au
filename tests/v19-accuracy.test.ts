@@ -297,7 +297,8 @@ describe("v19 register polish", () => {
     assert.doesNotMatch(preview.tenderTitle, /\s$/);
     if (preview.tenderTitle.endsWith("…")) {
       assert.match(preview.tenderTitle, /\S…$/);
-      assert.doesNotMatch(preview.tenderTitle, /[A-Za-z]…$/);
+      assert.match(preview.tenderTitle, /\b[A-Za-z]+…$/);
+      assert.ok(preview.tenderTitle.length <= 71);
     }
     assert.match(preview.tenderTitle, /^[A-Z]/);
   });

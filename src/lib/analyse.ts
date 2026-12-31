@@ -5,7 +5,8 @@ import { AnalysisUnavailableError } from "./provider-error";
 import { applyReconciledEvaluation, attachDateParts, dedupeReportDates, rewriteBriefingFromEvaluation } from "./reconcile";
 import { detectTenderPortal } from "./tender-portal";
 import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
-import { finaliseTitle, jurisdictionFromProfile, parseTender, profileLiabilityMillions } from "./parser";
+import { deriveTitle } from "./derive-title";
+import { jurisdictionFromProfile, parseTender, profileLiabilityMillions } from "./parser";
 import { extractPdfPages, PdfExtractError, usableTextLength } from "./pdf-extract";
 import { ocrUnreadPages, pageHasUsableText } from "./ocr";
 import { buildSamplePdf } from "./sample-pdf";
@@ -268,7 +269,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     analysisLabel: "Preliminary parser preview",
     preview: true,
     fictionalSample: report.fictionalSample,
-    tenderTitle: finaliseTitle(report.tenderTitle),
+    tenderTitle: deriveTitle(report.tenderTitle),
     principal: report.principal,
     reference: report.reference,
     verdict: "CONDITIONAL",
@@ -291,7 +292,7 @@ export function toPreviewReport(report: AnalysisReport): AnalysisReport {
     hardBlockerCount: 0,
     openMandatoryCheckCount: 0,
     returnableScheduleCount: 0,
-    summary: `${report.principal} — ${report.tenderTitle}. Preliminary preview. The score, verdict and closing date will be available in the full report.`,
+    summary: `${report.principal} — ${deriveTitle(report.tenderTitle)}. Preliminary preview. The score, verdict and closing date will be available in the full report.`,
     briefing: null,
     timezoneNote: report.timezoneNote,
     timezoneLabel: report.timezoneLabel,
