@@ -23,7 +23,7 @@ export default function HelpPage() {
         <h2>First scan</h2>
         <ol>
           <li>Try the free <Link href="/challenge">Tender Risk Challenge</Link>. No sign-up.</li>
-          <li>Upload up to 5 text PDFs, 25 MB combined, including addenda.</li>
+          <li>Upload up to 12 text PDFs, 50 MB combined, including addenda.</li>
           <li>Confirm the issuer permits external AI processing if you want the paid briefing.</li>
           <li>Check every citation against the original PDF and the buyer portal before you price or lodge.</li>
         </ol>
@@ -44,7 +44,7 @@ export default function HelpPage() {
           or delete the account from Account. Browser reports stay on the device until local storage is cleared.
         </p>
         <h2>Supported files</h2>
-        <p>Text-based PDF only. Scanned image PDFs without extractable text are rejected. Up to 5 PDFs and 25 MB in one pack.</p>
+        <p>Text-based PDF only. Scanned image PDFs without extractable text are rejected. Up to 12 PDFs and 50 MB in one pack.</p>
         <h2>Support</h2>
         <p>
           Email <a href="mailto:support@bidcheck.au">support@bidcheck.au</a> for exceptions. Support email is handled by a person.

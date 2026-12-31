@@ -7,9 +7,11 @@ export type TradeType =
   | "engineering"
   | "other";
 
-export type InsuranceLevel = "none" | "10m" | "20m" | "50m";
+export type InsuranceLevel = "none" | "10m" | "20m" | "50m" | "unknown";
 
-export type PiLevel = "none" | "2m" | "5m" | "10m";
+export type PiLevel = "none" | "2m" | "5m" | "10m" | "unknown";
+
+export type TriState = "yes" | "no" | "unknown";
 
 export type CompanyProfile = {
   tradeType: TradeType;
@@ -25,14 +27,33 @@ export type CompanyProfile = {
   builderRegistration: boolean;
   highRiskWorkLicences?: boolean;
   siteVisitAttended?: boolean;
-  siteVisitStatus?: "yes" | "no" | "unknown";
+  siteVisitStatus?: TriState;
   prequalifications?: string;
   profileUnknown?: boolean;
+  companyName?: string;
+  experience?: string;
+  capacity?: string;
+  iso14001?: boolean;
+  motorVehiclePlant?: string;
+  plExpiry?: string;
+  piExpiry?: string;
+  wcExpiry?: string;
+  electricalLicenceExpiry?: string;
+  workersCompStatus?: TriState;
+  iso9001Status?: TriState;
+  iso45001Status?: TriState;
+  iso14001Status?: TriState;
+  electricalLicenceStatus?: TriState;
+  plumbingLicenceStatus?: TriState;
+  builderRegistrationStatus?: TriState;
+  highRiskWorkLicencesStatus?: TriState;
+  motorVehiclePlantStatus?: TriState;
+  waBasedStatus?: TriState;
 };
 
 export type ComplianceStatus = "pass" | "check" | "missing";
 
-export type FindingClass = "hard_blocker" | "pre_award" | "desirable" | "commercial";
+export type FindingClass = "hard_blocker" | "pre_award" | "desirable" | "commercial" | "missing_information";
 
 export type Verdict = "GO" | "CONDITIONAL" | "NO-GO";
 
@@ -52,6 +73,7 @@ export type DateItem = {
   citation: Citation | null;
   calendarNote?: string | null;
   supersededValue?: string | null;
+  supersededValues?: string[] | null;
   supersededCitation?: Citation | null;
   supersededBy?: string | null;
   verificationWarning?: string | null;
@@ -94,6 +116,15 @@ export type MissingDocumentWarning = {
   title: string;
   detail: string;
   references: string[];
+  citation?: Citation | null;
+};
+
+export type EvaluationCriterion = {
+  id: string;
+  criterion: string;
+  weighting: string;
+  citation: Citation;
+  supersededBy?: string | null;
 };
 
 export type AnalysisReport = {
@@ -132,6 +163,10 @@ export type AnalysisReport = {
   timezoneLabel: string;
   missingDocuments: MissingDocumentWarning | null;
   incompletePack: boolean;
+  unreadDocuments?: string[];
+  pagesNotAnalysed?: number;
+  unreadPages?: string[];
+  evaluationCriteria?: EvaluationCriterion[];
   disclaimer: string;
 };
 
@@ -161,13 +196,41 @@ export const DEFAULT_PROFILE: CompanyProfile = {
   builderRegistration: false,
 };
 
+export const UNKNOWN_PROFILE: CompanyProfile = {
+  tradeType: "other",
+  waBased: true,
+  regionalWa: false,
+  publicLiability: "unknown",
+  professionalIndemnity: "unknown",
+  workersComp: false,
+  iso9001: false,
+  iso45001: false,
+  electricalLicence: false,
+  plumbingLicence: false,
+  builderRegistration: false,
+  profileUnknown: true,
+  siteVisitStatus: "unknown",
+  workersCompStatus: "unknown",
+  iso9001Status: "unknown",
+  iso45001Status: "unknown",
+  iso14001Status: "unknown",
+  electricalLicenceStatus: "unknown",
+  plumbingLicenceStatus: "unknown",
+  builderRegistrationStatus: "unknown",
+  highRiskWorkLicencesStatus: "unknown",
+  motorVehiclePlantStatus: "unknown",
+  waBasedStatus: "unknown",
+};
+
 export const FINDING_CLASS_LABEL: Record<FindingClass, string> = {
   hard_blocker: "Hard Submission Blocker",
   pre_award: "Pre-Award Gap",
   desirable: "Desirable / Qualitative",
   commercial: "Commercial Risk",
+  missing_information: "Missing Information",
 };
 
 export const FICTIONAL_SAMPLE_LABEL = "FICTIONAL SAMPLE TENDER — FOR DEMONSTRATION ONLY";
 export const INCOMPLETE_PACK_LABEL = "INCOMPLETE PACK — VERIFY MISSING DOCUMENTS";
 export const MISSING_ADDENDUM_WARNING = "VERIFY AGAINST MISSING ADDENDUM BEFORE LODGEMENT";
+export const MISSING_ATTACHMENT_WARNING = "VERIFY MISSING ATTACHMENTS, DRAWINGS OR SCHEDULES BEFORE PRICING OR LODGEMENT";

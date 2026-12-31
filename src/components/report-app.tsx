@@ -38,6 +38,8 @@ import {
 import { loadVerificationRecord, saveVerificationRecord } from "@/lib/verification-record";
 import { expiryLabel, expiryStatus } from "@/lib/expiry";
 import { trackEvent } from "@/lib/analytics";
+import { exportFileName } from "@/lib/export-name";
+import { challengeRanThisSession } from "@/lib/funnel-session";
 import type { SavedCompanyProfile } from "@/lib/account-profile";
 import {
   applyAccountProfile,
@@ -55,6 +57,7 @@ import {
   briefingStatus,
   closingFacts,
   complianceTally,
+  shownCompliance,
   contractForm,
   formatCitation,
   highRedFlagCount,
@@ -216,8 +219,9 @@ export function ReportApp({
 
   const visibleCompliance = useMemo(() => {
     if (!report) return [];
-    if (filter === "all") return report.compliance;
-    return report.compliance.filter((item) => item.status === "missing" || item.status === "check");
+    const shown = shownCompliance(report);
+    if (filter === "all") return shown;
+    return shown.filter((item) => item.status === "missing" || item.status === "check");
   }, [filter, report]);
 
   function persistTracker(next: ScheduleTracker) {
@@ -310,6 +314,7 @@ export function ReportApp({
 
   async function checkout(plan: "single" | "monthly") {
     trackEvent("checkout_click", { path: "/report", plan });
+    if (challengeRanThisSession()) trackEvent("challenge_to_checkout", { path: "/report", plan });
     const response = await fetch("/api/checkout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -340,6 +345,7 @@ export function ReportApp({
 
   const close = closingFacts(report);
   const tally = complianceTally(report);
+  const preAwardGaps = shownCompliance(report).filter((item) => item.findingClass === "pre_award" && item.status !== "pass").length;
   const locked = report.preview;
   const briefing = briefingStatus(report);
   const contract = contractForm(report);
@@ -366,7 +372,7 @@ export function ReportApp({
               className="btn btn-secondary"
               type="button"
               disabled={!sampleSettled}
-              onClick={() => sampleSettled && downloadText(rowsToCsv(prioritisedMatrixRows(report)), `${report.reference ?? "bidcheck"}-matrix.csv`, "text/csv")}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(prioritisedMatrixRows(report)), exportFileName(report, "matrix.csv"), "text/csv")}
             >
               Compliance matrix CSV
             </button>
@@ -374,7 +380,7 @@ export function ReportApp({
               className="btn btn-secondary"
               type="button"
               disabled={!sampleSettled}
-              onClick={() => sampleSettled && downloadBytes(matrixXlsx(report), `${report.reference ?? "bidcheck"}-matrix.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+              onClick={() => sampleSettled && downloadBytes(matrixXlsx(report), exportFileName(report, "matrix.xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
             >
               Compliance matrix XLSX
             </button>
@@ -382,7 +388,7 @@ export function ReportApp({
               className="btn btn-secondary"
               type="button"
               disabled={!sampleSettled}
-              onClick={() => sampleSettled && downloadText(rowsToCsv(actionChecklistRows(report)), `${report.reference ?? "bidcheck"}-actions.csv`, "text/csv")}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(actionChecklistRows(report)), exportFileName(report, "actions.csv"), "text/csv")}
             >
               Action checklist
             </button>
@@ -390,7 +396,7 @@ export function ReportApp({
               className="btn btn-secondary"
               type="button"
               disabled={!sampleSettled}
-              onClick={() => sampleSettled && downloadText(rowsToCsv(commercialRiskRows(report)), `${report.reference ?? "bidcheck"}-risks.csv`, "text/csv")}
+              onClick={() => sampleSettled && downloadText(rowsToCsv(commercialRiskRows(report)), exportFileName(report, "risks.csv"), "text/csv")}
             >
               Commercial risks
             </button>
@@ -400,7 +406,7 @@ export function ReportApp({
               disabled={!sampleSettled}
               onClick={() => {
                 if (!sampleSettled) return;
-                void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, `${report.reference ?? "bidcheck"}-handoff.pdf`, "application/pdf"));
+                void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, exportFileName(report, "handoff.pdf"), "application/pdf"));
               }}
             >
               Handoff PDF
@@ -557,7 +563,7 @@ export function ReportApp({
           </div>
           {locked ? (
             <strong className="nums">
-              {report.openMandatoryCheckCount ?? 0} checks · {report.preAwardGapCount ?? 0} pre-award gaps
+              {report.openMandatoryCheckCount ?? 0} checks · {preAwardGaps} pre-award gaps
             </strong>
           ) : (
             <div className="tally">

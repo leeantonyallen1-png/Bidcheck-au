@@ -10,6 +10,7 @@ export type Entitlement = {
   sid: string;
   customerId?: string;
   email?: string;
+  scanned?: boolean;
 };
 
 const COOKIE = "bidcheck_entitlement";

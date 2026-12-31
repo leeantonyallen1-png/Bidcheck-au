@@ -23,6 +23,7 @@ export function DecisionBriefPanel({
       <BriefSection title="Pre-Award Conditions" items={brief.preAward} onJump={onJump} />
       <BriefSection title="Missing Information" items={brief.missing} onJump={onJump} empty="No missing document was detected. Still check the buyer portal." />
       <BriefSection title="Commercial Risks" items={brief.commercial} onJump={onJump} />
+      <BriefSection title="Evaluation criteria" items={brief.evaluation} onJump={onJump} empty="No evaluation weightings were extracted." />
       <section className="card">
         <h3>Confidence and limits</h3>
         <p>{brief.confidence.ocr}</p>

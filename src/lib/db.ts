@@ -127,8 +127,10 @@ async function migrate(db: Pool): Promise<void> {
       utm_content TEXT,
       utm_term TEXT,
       plan TEXT,
+      amount_cents INT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE analytics_events ADD COLUMN IF NOT EXISTS amount_cents INT;
     CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at ON analytics_events (created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_analytics_events_type_path ON analytics_events (event_type, path);
     CREATE TABLE IF NOT EXISTS analysis_usage (

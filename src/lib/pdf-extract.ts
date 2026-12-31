@@ -21,8 +21,9 @@ export function assertPdfBytes(bytes: Uint8Array): void {
 }
 
 export async function extractPdfPages(bytes: Uint8Array, fileName?: string): Promise<PageText[]> {
-  assertPdfBytes(bytes);
-  const pdf = await getDocumentProxy(bytes);
+  const copy = bytes.slice();
+  assertPdfBytes(copy);
+  const pdf = await getDocumentProxy(copy);
   if (pdf.numPages > MAX_PAGES) {
     throw new PdfExtractError(
       `This PDF has ${pdf.numPages} pages. BidCheck AU analyses documents up to ${MAX_PAGES} pages.`,

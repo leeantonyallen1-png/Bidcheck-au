@@ -2,6 +2,8 @@ import { parseAuDate } from "./parser";
 import { shortDateLabel } from "./report-facts";
 import { formatCitation } from "./report-facts";
 import { MISSING_ADDENDUM_WARNING, type AnalysisReport } from "./types";
+import { exportFileName } from "./export-name";
+import { missingDocumentWarning } from "./missing-docs";
 import type { TrackedSchedule } from "./schedule-tracker";
 
 const TZID: Record<string, string> = {
@@ -141,9 +143,8 @@ export function downloadTenderIcs(report: AnalysisReport, schedules: TrackedSche
   const blob = new Blob([buildTenderIcs(report, schedules)], { type: "text/calendar;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  const slug = (report.reference ?? "rft").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "rft";
   link.href = url;
-  link.download = `bidcheck-${slug}.ics`;
+  link.download = exportFileName(report, "dates.ics");
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -154,7 +155,12 @@ function dateDescription(report: AnalysisReport, item: AnalysisReport["dates"][n
     `${shortDateLabel(item.value)}${item.timezone ? ` (${item.timezone})` : ""}`,
     item.citation ? formatCitation(item.citation, multiFile) : null,
     item.supersededBy ? `Superseded by ${item.supersededBy}` : null,
-    item.verificationWarning || (report.incompletePack ? MISSING_ADDENDUM_WARNING : null),
+    item.verificationWarning ||
+      (report.incompletePack
+        ? report.missingDocuments?.references.length
+          ? missingDocumentWarning(report.missingDocuments.references)
+          : MISSING_ADDENDUM_WARNING
+        : null),
   ]
     .filter(Boolean)
     .join("\n");

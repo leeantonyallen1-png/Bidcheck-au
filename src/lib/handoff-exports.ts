@@ -13,6 +13,37 @@ export function prioritisedMatrixRows(report: AnalysisReport): string[][] {
     ...brief.missing.map((item, index) => matrixRow(index + 1, "Missing Information", item, label)),
     ...brief.preAward.map((item, index) => matrixRow(index + 1, "Pre-Award Conditions", item, label)),
     ...brief.commercial.map((item, index) => matrixRow(index + 1, "Commercial Risks", item, label)),
+    ...brief.evaluation.map((item, index) => matrixRow(index + 1, "Evaluation criteria", item, label)),
+    ...report.schedules.map((item, index) =>
+      matrixRow(
+        index + 1,
+        "Returnable schedules",
+        {
+          title: item.name,
+          status: item.required ? "Required" : "If applicable",
+          detail: item.citation?.excerpt ?? item.name,
+          citation: item.citation,
+          evidence: item.citation ? "verified" : "manual",
+        },
+        label,
+      ),
+    ),
+    ...report.compliance
+      .filter((item) => item.findingClass === "desirable")
+      .map((item, index) =>
+        matrixRow(
+          index + 1,
+          "Other compliance findings",
+          {
+            title: item.requirement,
+            status: item.status,
+            detail: item.detail,
+            citation: item.citation,
+            evidence: item.citation ? "verified" : "manual",
+          },
+          label,
+        ),
+      ),
   ];
   return [header, ...rows];
 }

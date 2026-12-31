@@ -16,12 +16,14 @@ import {
 import { PdfExtractError } from "@/lib/pdf-extract";
 import { allowGlobal, allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
 import type { CompanyProfile } from "@/lib/types";
+import { MAX_PACK_BYTES, MAX_PACK_FILES } from "@/lib/upload-limits";
+import { recordAnonymousEvent } from "@/lib/anonymous-events";
 
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-const MAX_BYTES = 25 * 1024 * 1024;
-const MAX_FILES = 5;
+const MAX_BYTES = MAX_PACK_BYTES;
+const MAX_FILES = MAX_PACK_FILES;
 
 export async function POST(request: Request) {
   try {
@@ -69,11 +71,11 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Choose an RFT PDF to analyse." }, { status: 400 });
       }
       if (files.length > MAX_FILES) {
-        return NextResponse.json({ error: "Upload up to 5 PDFs in one tender pack." }, { status: 400 });
+        return NextResponse.json({ error: "Upload up to 12 PDFs in one tender pack." }, { status: 400 });
       }
       const combined = files.reduce((sum, file) => sum + file.size, 0);
       if (combined > MAX_BYTES) {
-        return NextResponse.json({ error: "The tender pack must be 25 MB or smaller in total." }, { status: 413 });
+        return NextResponse.json({ error: "The tender pack must be 50 MB or smaller in total." }, { status: 413 });
       }
       const profile = parseProfileField(form.get("profile"));
       const pack = [];
@@ -89,7 +91,18 @@ export async function POST(request: Request) {
         source: "upload",
         includeLlm: unlocked,
       });
-      if (unlocked) await logAnalysisUsage();
+      if (unlocked) {
+        await logAnalysisUsage();
+        if (billingMode() === "live" && entitlement) {
+          const repeat = Boolean(entitlement.scanned);
+          await recordAnonymousEvent({
+            eventType: "paid_scan",
+            plan: repeat ? `${entitlement.plan}:repeat` : entitlement.plan,
+            amountCents: null,
+          });
+          entitlement.scanned = true;
+        }
+      }
       const report = unlocked ? fullReport : toPreviewReport(fullReport);
 
       const response = NextResponse.json({
@@ -100,6 +113,8 @@ export async function POST(request: Request) {
       if (unlocked && billingMode() === "live" && entitlement?.plan === "single") {
         await markSingleTenderConsumed(entitlement);
         response.headers.append("Set-Cookie", entitlementCookie(consumeCredit(entitlement)));
+      } else if (unlocked && billingMode() === "live" && entitlement?.plan === "monthly") {
+        response.headers.append("Set-Cookie", entitlementCookie(entitlement));
       }
       return response;
     } finally {
@@ -112,7 +127,7 @@ export async function POST(request: Request) {
     const message =
       error instanceof PdfExtractError
         ? error.message
-        : "The PDF could not be analysed. Try a text-based RFT under 25 MB.";
+        : "The PDF could not be analysed. Try a text-based RFT under 50 MB.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
 }

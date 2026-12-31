@@ -17,8 +17,8 @@ export async function POST(request: Request) {
   try {
     await query(
       `INSERT INTO analytics_events (
-        event_type, path, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, plan
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        event_type, path, referrer_host, utm_source, utm_medium, utm_campaign, utm_content, utm_term, plan, amount_cents
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         payload.eventType,
         payload.path,
@@ -29,6 +29,7 @@ export async function POST(request: Request) {
         payload.utmContent ?? null,
         payload.utmTerm ?? null,
         payload.plan ?? null,
+        null,
       ],
     );
   } catch {

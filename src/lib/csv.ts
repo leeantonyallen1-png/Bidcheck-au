@@ -98,7 +98,7 @@ export function downloadCsv(report: AnalysisReport, schedules: TrackedSchedule[]
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${report.reference ?? "bidcheck"}-compliance-matrix.csv`;
+  link.download = `${(report.reference ?? report.tenderTitle ?? "tender").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "tender"}-compliance-matrix.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }

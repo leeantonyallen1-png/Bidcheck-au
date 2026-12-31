@@ -18,11 +18,16 @@ export const metadata: Metadata = {
   },
 };
 
-export default function ChallengePage() {
+export default async function ChallengePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ pack?: string }>;
+}) {
+  const params = await searchParams;
   return (
     <div className="site-shell">
       <SiteHeader />
-      <ChallengeApp />
+      <ChallengeApp initialPack={params.pack} />
       <SiteFooter />
     </div>
   );

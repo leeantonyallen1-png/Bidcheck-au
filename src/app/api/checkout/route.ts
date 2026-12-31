@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { appOrigin, billingMode, getStripe, type PlanId } from "@/lib/billing";
 import { allowRequest, assertSameOrigin, clientKey } from "@/lib/rate-limit";
+import { recordAnonymousEvent } from "@/lib/anonymous-events";
 
 export const runtime = "nodejs";
 
@@ -64,5 +65,10 @@ export async function POST(request: Request) {
   if (!session.url) {
     return NextResponse.json({ error: "Stripe did not return a checkout URL." }, { status: 502 });
   }
+  await recordAnonymousEvent({
+    eventType: "checkout_start",
+    plan,
+    amountCents: plan === "monthly" ? 9900 : 7900,
+  });
   return NextResponse.json({ url: session.url });
 }

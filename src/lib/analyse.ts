@@ -1,12 +1,12 @@
-import { enrichWithLlm } from "./llm";
-import { detectMissingDocuments } from "./missing-docs";
+import { enrichWithLlm, pagesNotAnalysed } from "./llm";
+import { detectMissingDocuments, missingDocumentWarning } from "./missing-docs";
 import { parseTender } from "./parser";
-import { extractPdfPages } from "./pdf-extract";
+import { extractPdfPages, PdfExtractError } from "./pdf-extract";
 import { buildSamplePdf } from "./sample-pdf";
 import { SAMPLE_FILE_NAME } from "./sample-rft";
 import { summaryCounts } from "./report-facts";
 import { buildReport } from "./score";
-import type { AnalysisReport, CompanyProfile, PageText, PiLevel } from "./types";
+import type { AnalysisReport, CompanyProfile, PageText, PiLevel, TriState } from "./types";
 import { DEFAULT_PROFILE } from "./types";
 
 export async function analysePdfBytes(options: {
@@ -31,17 +31,49 @@ export async function analysePdfPack(options: {
   includeLlm?: boolean;
 }): Promise<AnalysisReport> {
   const pages: PageText[] = [];
+  const unreadDocuments: string[] = [];
   for (const file of options.files) {
-    const extracted = await extractPdfPages(file.bytes, file.fileName);
-    pages.push(...extracted);
+    try {
+      const extracted = await extractPdfPages(file.bytes, file.fileName);
+      pages.push(...extracted);
+    } catch (error) {
+      if (options.files.length === 1) throw error;
+      unreadDocuments.push(
+        error instanceof PdfExtractError ? `${file.fileName}: ${error.message}` : `${file.fileName}: could not be extracted`,
+      );
+    }
+  }
+  if (!pages.length) {
+    throw new PdfExtractError("None of the uploaded PDFs had extractable text.");
   }
   const parsed = parseTender(pages);
   const profile = { ...DEFAULT_PROFILE, ...sanitizeProfile(options.profile) };
-  const llm = options.includeLlm === true ? await enrichWithLlm(pages) : null;
   const fileNames = options.files.map((file) => file.fileName);
   const fileName = fileNames.length === 1 ? fileNames[0] : `${fileNames[0]} + ${fileNames.length - 1} more`;
   const missingDocuments =
     options.source === "sample" ? null : detectMissingDocuments(pages, fileNames);
+  if (missingDocuments) {
+    const warning = missingDocumentWarning(missingDocuments.references);
+    parsed.dates = parsed.dates.map((item) =>
+      item.verificationWarning && /MISSING ADDENDUM/i.test(item.verificationWarning)
+        ? { ...item, verificationWarning: warning }
+        : item,
+    );
+  }
+  const omitted = pagesNotAnalysed(pages);
+  const unreadPages = pages
+    .filter((page) => page.text.replace(/\s+/g, "").length < 20)
+    .map((page) => `${page.fileName ?? "document"} page ${page.page}: not read, check manually`);
+  const llm =
+    options.includeLlm === true
+      ? await enrichWithLlm(pages, {
+          dates: parsed.dates,
+          profile,
+          missingDocuments,
+          unreadDocuments,
+          pagesNotAnalysed: omitted,
+        })
+      : null;
   return buildReport({
     parsed,
     profile,
@@ -53,6 +85,9 @@ export async function analysePdfPack(options: {
     llmSummary: llm?.summary,
     briefing: llm,
     missingDocuments,
+    unreadDocuments,
+    pagesNotAnalysed: omitted,
+    unreadPages,
   });
 }
 
@@ -93,8 +128,9 @@ export async function analyseSample(profile?: Partial<CompanyProfile>): Promise<
 export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial<CompanyProfile> {
   if (!input || typeof input !== "object") return {};
   const trades = new Set(["civil", "electrical", "earthmoving", "plumbing", "building", "engineering", "other"]);
-  const liability = new Set(["none", "10m", "20m", "50m"]);
-  const piLevels = new Set(["none", "2m", "5m", "10m"]);
+  const liability = new Set(["none", "10m", "20m", "50m", "unknown"]);
+  const piLevels = new Set(["none", "2m", "5m", "10m", "unknown"]);
+  const tri = new Set(["yes", "no", "unknown"]);
   const next: Partial<CompanyProfile> = {};
   if (typeof input.tradeType === "string" && trades.has(input.tradeType)) next.tradeType = input.tradeType;
   if (typeof input.publicLiability === "string" && liability.has(input.publicLiability)) {
@@ -110,6 +146,7 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
     "workersComp",
     "iso9001",
     "iso45001",
+    "iso14001",
     "electricalLicence",
     "plumbingLicence",
     "builderRegistration",
@@ -119,6 +156,68 @@ export function sanitizeProfile(input?: Partial<CompanyProfile> | null): Partial
   ] as const) {
     if (typeof input[key] === "boolean") next[key] = input[key];
   }
+  for (const key of [
+    "siteVisitStatus",
+    "workersCompStatus",
+    "iso9001Status",
+    "iso45001Status",
+    "iso14001Status",
+    "electricalLicenceStatus",
+    "plumbingLicenceStatus",
+    "builderRegistrationStatus",
+    "highRiskWorkLicencesStatus",
+    "motorVehiclePlantStatus",
+    "waBasedStatus",
+  ] as const) {
+    if (typeof input[key] === "string" && tri.has(input[key] as string)) next[key] = input[key] as TriState;
+  }
   if (typeof input.prequalifications === "string") next.prequalifications = input.prequalifications.slice(0, 240);
+  if (typeof input.companyName === "string") next.companyName = input.companyName.slice(0, 160);
+  if (typeof input.experience === "string") next.experience = input.experience.slice(0, 400);
+  if (typeof input.capacity === "string") next.capacity = input.capacity.slice(0, 200);
+  if (typeof input.motorVehiclePlant === "string") next.motorVehiclePlant = input.motorVehiclePlant.slice(0, 80);
+  for (const key of ["plExpiry", "piExpiry", "wcExpiry", "electricalLicenceExpiry"] as const) {
+    if (typeof input[key] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input[key] as string)) next[key] = input[key];
+  }
+  applyUnknownBooleans(next);
+  applyExpiries(next);
   return next;
+}
+
+function applyUnknownBooleans(profile: Partial<CompanyProfile>): void {
+  if (profile.workersCompStatus === "yes") profile.workersComp = true;
+  if (profile.workersCompStatus === "no") profile.workersComp = false;
+  if (profile.iso9001Status === "yes") profile.iso9001 = true;
+  if (profile.iso9001Status === "no") profile.iso9001 = false;
+  if (profile.iso45001Status === "yes") profile.iso45001 = true;
+  if (profile.iso45001Status === "no") profile.iso45001 = false;
+  if (profile.iso14001Status === "yes") profile.iso14001 = true;
+  if (profile.iso14001Status === "no") profile.iso14001 = false;
+  if (profile.electricalLicenceStatus === "yes") profile.electricalLicence = true;
+  if (profile.electricalLicenceStatus === "no") profile.electricalLicence = false;
+  if (profile.siteVisitStatus === "yes") profile.siteVisitAttended = true;
+  if (profile.siteVisitStatus === "no" || profile.siteVisitStatus === "unknown") profile.siteVisitAttended = false;
+  if (
+    profile.publicLiability === "unknown" ||
+    profile.professionalIndemnity === "unknown" ||
+    profile.workersCompStatus === "unknown" ||
+    profile.iso9001Status === "unknown"
+  ) {
+    profile.profileUnknown = profile.profileUnknown ?? false;
+  }
+}
+
+function applyExpiries(profile: Partial<CompanyProfile>): void {
+  const today = new Date().toISOString().slice(0, 10);
+  const expired = (value?: string) => Boolean(value && value < today);
+  if (expired(profile.plExpiry) && profile.publicLiability !== "unknown") profile.publicLiability = "none";
+  if (expired(profile.piExpiry) && profile.professionalIndemnity !== "unknown") profile.professionalIndemnity = "none";
+  if (expired(profile.wcExpiry) && profile.workersCompStatus !== "unknown") {
+    profile.workersComp = false;
+    profile.workersCompStatus = "no";
+  }
+  if (expired(profile.electricalLicenceExpiry) && profile.electricalLicenceStatus !== "unknown") {
+    profile.electricalLicence = false;
+    profile.electricalLicenceStatus = "no";
+  }
 }

@@ -15,6 +15,10 @@ export const TRACK_EVENT_TYPES = [
   "pricing_view",
   "checkout_start",
   "support_contact",
+  "paid",
+  "refunded",
+  "subscription_cancelled",
+  "paid_scan",
 ] as const;
 
 export type TrackEventType = (typeof TRACK_EVENT_TYPES)[number];
@@ -38,11 +42,14 @@ export function isAutomatedCrawler(userAgent: string | null): boolean {
   return Boolean(userAgent && CRAWLER.test(userAgent));
 }
 
+const SERVER_ONLY_EVENTS = new Set(["paid", "refunded", "subscription_cancelled", "paid_scan", "checkout_start"]);
+
 export function parseTrackPayload(input: unknown): TrackPayload | null {
   if (!input || typeof input !== "object") return null;
   const body = input as Record<string, unknown>;
   const eventType = typeof body.eventType === "string" ? body.eventType : "";
   if (!TRACK_EVENT_TYPES.includes(eventType as TrackEventType)) return null;
+  if (SERVER_ONLY_EVENTS.has(eventType)) return null;
   const path = clampPath(body.path);
   if (!path) return null;
   return {

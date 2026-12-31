@@ -42,14 +42,15 @@ export function normalizeProfile(input: Record<string, unknown> | Partial<Compan
     raw.publicLiability === "none" ||
     raw.publicLiability === "10m" ||
     raw.publicLiability === "20m" ||
-    raw.publicLiability === "50m"
+    raw.publicLiability === "50m" ||
+    raw.publicLiability === "unknown"
   ) {
     merged.publicLiability = raw.publicLiability;
   }
   const pi = raw.professionalIndemnity;
   if (pi === true) merged.professionalIndemnity = "5m";
   else if (pi === false || pi == null) merged.professionalIndemnity = DEFAULT_PROFILE.professionalIndemnity;
-  else if (pi === "none" || pi === "2m" || pi === "5m" || pi === "10m") merged.professionalIndemnity = pi;
+  else if (pi === "none" || pi === "2m" || pi === "5m" || pi === "10m" || pi === "unknown") merged.professionalIndemnity = pi;
   for (const key of [
     "workersComp",
     "iso9001",
@@ -149,5 +150,7 @@ export function normalizeReport(report: AnalysisReport): AnalysisReport {
     timezoneLabel: report.timezoneLabel ?? report.timezoneNote ?? "Unstated — verify local tender timezone",
     missingDocuments: report.missingDocuments ?? null,
     incompletePack: Boolean(report.incompletePack ?? report.missingDocuments),
+    unreadPages: report.unreadPages ?? [],
+    evaluationCriteria: report.evaluationCriteria ?? [],
   };
 }

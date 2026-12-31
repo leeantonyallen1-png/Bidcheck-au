@@ -34,6 +34,10 @@ export default async function MetricsPage({
         <li>Demo completion rate: {(metrics.demoCompletionRate * 100).toFixed(1)}%</li>
         <li>Challenge to checkout: {metrics.challengeToCheckout}</li>
         <li>Checkout starts: {metrics.checkoutStarts}</li>
+        <li>Anonymous paid events: {metrics.paidEvents}</li>
+        <li>Anonymous refund events: {metrics.refundedEvents}</li>
+        <li>Anonymous subscription cancellations: {metrics.cancelledSubscriptionEvents}</li>
+        <li>Paid scans: {metrics.paidScans}</li>
         <li>Checkout signals already recorded: {metrics.paidConversionSignals}</li>
         <li>
           Stripe revenue, last 30 days:{" "}

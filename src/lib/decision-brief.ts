@@ -16,6 +16,7 @@ export type DecisionBrief = {
   preAward: DecisionItem[];
   missing: DecisionItem[];
   commercial: DecisionItem[];
+  evaluation: DecisionItem[];
   confidence: {
     notRead: string[];
     portalChecks: string[];
@@ -27,12 +28,17 @@ export type DecisionBrief = {
 export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
   const mandatory = report.compliance
     .filter((item) => item.findingClass === "hard_blocker")
-    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.id === "portal" ? "manual" : "verified"));
+    .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, item.citation ? (item.id === "portal" ? "manual" : "verified") : "manual"));
   const preAward = report.compliance
     .filter((item) => item.findingClass === "pre_award")
     .map((item) => toItem(item.id, item.requirement, item.detail, item.status, item.citation, "verified"));
   const missing: DecisionItem[] = [];
-  if (report.missingDocuments) {
+  const missingItems = report.compliance.filter((item) => item.findingClass === "missing_information");
+  if (missingItems.length) {
+    for (const item of missingItems) {
+      missing.push(toItem(item.id, item.requirement, item.detail, item.status, item.citation, "manual"));
+    }
+  } else if (report.missingDocuments) {
     missing.push(
       toItem(
         "missing-docs",
@@ -62,7 +68,17 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
     );
   }
   const commercial = report.redFlags.map((flag) =>
-    toItem(flag.id, flag.title, flag.detail, flag.severity, flag.citation, "verified"),
+    toItem(flag.id, flag.title, flag.detail, flag.severity, flag.citation, flag.citation ? "verified" : "manual"),
+  );
+  const evaluation = (report.evaluationCriteria ?? []).map((item) =>
+    toItem(
+      item.id,
+      item.criterion,
+      `${item.weighting}${item.supersededBy ? ` · weighting updated by ${item.supersededBy}` : ""}`,
+      "Information",
+      item.citation,
+      "verified",
+    ),
   );
 
   const reasons: DecisionItem[] = report.reasons.slice(0, 8).map((reason, index) => {
@@ -86,8 +102,14 @@ export function buildDecisionBrief(report: AnalysisReport): DecisionBrief {
     preAward,
     missing,
     commercial,
+    evaluation,
     confidence: {
-      notRead: report.missingDocuments?.references ?? [],
+      notRead: [
+        ...(report.missingDocuments?.references ?? []),
+        ...(report.unreadDocuments ?? []).map((item) => `Document not extracted: ${item}`),
+        ...(report.unreadPages ?? []),
+        ...(report.pagesNotAnalysed ? [`Pages not analysed: ${report.pagesNotAnalysed}`] : []),
+      ],
       portalChecks: [
         "Tenders WA, VendorPanel or the principal portal may hold notices that were not uploaded.",
         "Addenda, clarifications and briefing registers need a manual portal check.",

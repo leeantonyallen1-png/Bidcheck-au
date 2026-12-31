@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { DecisionBriefPanel } from "@/components/decision-brief";
-import { CHALLENGE_DEFAULTS, CHALLENGE_PACKS, CHALLENGE_PRESETS, type ChallengePackId } from "@/lib/challenge-catalog";
+import { CHALLENGE_DEFAULTS, CHALLENGE_PACKS, CHALLENGE_PRESETS, isChallengePackId, type ChallengePackId } from "@/lib/challenge-catalog";
+import { exportFileName } from "@/lib/export-name";
+import { markChallengeRan, markChallengeStarted } from "@/lib/funnel-session";
 import {
   actionChecklistRows,
   buildHandoffPdf,
@@ -30,9 +32,10 @@ const TRADES: TradeType[] = ["civil", "electrical", "earthmoving", "plumbing", "
 const PL: InsuranceLevel[] = ["none", "10m", "20m", "50m"];
 const PI: PiLevel[] = ["none", "2m", "5m", "10m"];
 
-export function ChallengeApp() {
-  const [packId, setPackId] = useState<ChallengePackId>("civil-infrastructure");
-  const [profile, setProfile] = useState<CompanyProfile>(CHALLENGE_DEFAULTS["civil-infrastructure"]);
+export function ChallengeApp({ initialPack }: { initialPack?: string }) {
+  const startPack = initialPack && isChallengePackId(initialPack) ? initialPack : "civil-infrastructure";
+  const [packId, setPackId] = useState<ChallengePackId>(startPack);
+  const [profile, setProfile] = useState<CompanyProfile>(CHALLENGE_DEFAULTS[startPack]);
   const [expiries, setExpiries] = useState({ plExpiry: "", piExpiry: "", wcExpiry: "", electricalLicenceExpiry: "" });
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,18 +43,26 @@ export function ChallengeApp() {
   const [viewer, setViewer] = useState<{ href: string; page: number; title: string; nonce: number } | null>(null);
   const viewerRef = useRef<HTMLDivElement>(null);
   const pack = CHALLENGE_PACKS.find((item) => item.id === packId) ?? CHALLENGE_PACKS[0];
+  const autoRan = useRef(false);
 
   useEffect(() => {
     if (!viewer) return;
     viewerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [viewer]);
 
+  useEffect(() => {
+    if (autoRan.current) return;
+    autoRan.current = true;
+    void run(startPack, CHALLENGE_DEFAULTS[startPack]);
+    // First landing, including a deep-linked pack, starts the challenge once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function choosePack(id: ChallengePackId) {
     setPackId(id);
     setProfile(CHALLENGE_DEFAULTS[id]);
     setReport(null);
     setViewer(null);
-    trackEvent("challenge_start", { path: "/challenge" });
   }
 
   function updateProfile(next: CompanyProfile) {
@@ -71,19 +82,21 @@ export function ChallengeApp() {
     openDocument(document.href, document.title, citation.page ?? 1);
   }
 
-  async function run() {
+  async function run(nextPack = packId, nextProfile = profile) {
     setBusy(true);
     setError(null);
+    if (markChallengeStarted()) trackEvent("challenge_start", { path: "/challenge" });
     trackEvent("challenge_run", { path: "/challenge" });
     try {
       const response = await fetch("/api/challenge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ packId, profile: { ...profile, ...expiries } }),
+        body: JSON.stringify({ packId: nextPack, profile: { ...nextProfile, ...expiries } }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Challenge analysis failed.");
       setReport(data.report);
+      markChallengeRan();
       trackEvent("challenge_complete", { path: "/challenge" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Challenge analysis failed.");
@@ -315,22 +328,22 @@ export function ChallengeApp() {
           {report.briefing ? <p>{report.briefing.summary}</p> : null}
           <DecisionBriefPanel report={report} onJump={jumpTo} />
           <div className="action-group">
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(prioritisedMatrixRows(report)), `${packId}-matrix.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(prioritisedMatrixRows(report)), exportFileName(report, "matrix.csv"), "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Compliance matrix CSV
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadBytes(matrixXlsx(report), `${packId}-matrix.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadBytes(matrixXlsx(report), exportFileName(report, "matrix.xlsx"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Compliance matrix XLSX
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(actionChecklistRows(report)), `${packId}-actions.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(actionChecklistRows(report)), exportFileName(report, "actions.csv"), "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Action checklist
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(commercialRiskRows(report)), `${packId}-risks.csv`, "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(rowsToCsv(commercialRiskRows(report)), exportFileName(report, "risks.csv"), "text/csv"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Commercial risks
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(handoffCalendar(report), `${packId}-dates.ics`, "text/calendar"); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { downloadText(handoffCalendar(report), exportFileName(report, "dates.ics"), "text/calendar"); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Key dates (.ics)
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, `${packId}-handoff.pdf`, "application/pdf")); trackEvent("challenge_export", { path: "/challenge" }); }}>
+            <button type="button" className="btn btn-secondary" onClick={() => { void buildHandoffPdf(report).then((bytes) => downloadBytes(bytes, exportFileName(report, "handoff.pdf"), "application/pdf")); trackEvent("challenge_export", { path: "/challenge" }); }}>
               Handoff PDF
             </button>
           </div>

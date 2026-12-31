@@ -1,4 +1,12 @@
-import type { EstimatorBriefing, PageText } from "./types";
+import type { CompanyProfile, DateItem, EstimatorBriefing, MissingDocumentWarning, PageText } from "./types";
+
+export type LlmContext = {
+  dates: DateItem[];
+  profile: CompanyProfile;
+  missingDocuments: MissingDocumentWarning | null;
+  unreadDocuments: string[];
+  pagesNotAnalysed: number;
+};
 
 const MAX_CHARS = 120_000;
 
@@ -62,16 +70,33 @@ export function stripJsonFences(raw: string): string {
   return (fenced?.[1] ?? trimmed).trim();
 }
 
-export async function enrichWithLlm(pages: PageText[]): Promise<LlmEnrichment | null> {
+export async function enrichWithLlm(pages: PageText[], context?: LlmContext): Promise<LlmEnrichment | null> {
   const provider = llmConfigured();
   if (!provider) return null;
   const dossier = buildAnalysisContext(pages);
+  const effectiveDates = (context?.dates ?? [])
+    .map((item) => `${item.label}: ${item.value}${item.supersededBy ? ` (supersedes earlier dates; controlled by ${item.supersededBy})` : ""}`)
+    .join("\n");
+  const profile = context?.profile;
+  const profileLine = profile
+    ? `Profile: trade ${profile.tradeType}; PL ${profile.publicLiability}; PI ${profile.professionalIndemnity}; WC ${profile.workersCompStatus ?? profile.workersComp}; ISO 9001 ${profile.iso9001Status ?? profile.iso9001}; ISO 45001 ${profile.iso45001Status ?? profile.iso45001}; site visit ${profile.siteVisitStatus ?? (profile.siteVisitAttended ? "yes" : "unknown")}.`
+    : "Profile: not supplied.";
   const prompt = `You are assisting Australian construction estimators reviewing a Request for Tender.
 Read the extracted RFT excerpts and return JSON only, with keys:
 - summary: 3-5 sentence executive commercial summary covering scope, close, eligibility and bid risk
 - clarificationQuestions: array of exactly 3 Tenderlink / principal clarification questions an estimator should ask
 - takeaways: array of exactly 3 short bid-strategy takeaways grounded in the text
+Use the EFFECTIVE DATES below. Addendum dates override conflicting base-document dates.
+Do not tell the estimator to attend a site visit if the profile says the visit was attended.
+Do not ask a clarification that an uploaded addendum already answered.
+Do not claim a document is missing merely because some pages were not analysed. If documents could not be extracted, omit that claim from the summary.
 Do not invent dates, insurance limits, or licences that are not in the text.
+End every sentence cleanly. Do not cut a word in half.
+EFFECTIVE DATES:
+${effectiveDates || "None extracted."}
+${profileLine}
+UNREAD DOCUMENTS: ${(context?.unreadDocuments ?? []).join("; ") || "None"}
+PAGES NOT ANALYSED: ${context?.pagesNotAnalysed ?? 0}
 RFT EXCERPTS:
 ${dossier}`;
 
@@ -127,7 +152,28 @@ export function buildAnalysisContext(pages: PageText[]): string {
     }
   }
 
-  return dossier.slice(0, MAX_CHARS);
+  return clipAtSentence(dossier, MAX_CHARS);
+}
+
+export function pagesNotAnalysed(pages: PageText[]): number {
+  const dossier = buildAnalysisContext(pages);
+  return pages.filter((page) => {
+    const marker = `--- Page ${page.page} ---`;
+    const index = dossier.indexOf(marker);
+    if (index < 0) return true;
+    const excerpt = page.text.slice(0, 80).trim();
+    return Boolean(excerpt) && !dossier.includes(excerpt);
+  }).length;
+}
+
+export function clipAtSentence(value: string, max: number): string {
+  const trimmed = value.trim();
+  if (trimmed.length <= max) return trimmed;
+  const slice = trimmed.slice(0, max);
+  const sentence = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf(".\n"), slice.lastIndexOf("? "), slice.lastIndexOf("! "));
+  if (sentence >= Math.floor(max * 0.4)) return slice.slice(0, sentence + 1).trim();
+  const space = slice.lastIndexOf(" ");
+  return (space > 0 ? slice.slice(0, space) : slice).trim();
 }
 
 async function callOpenAi(prompt: string): Promise<string> {
@@ -203,7 +249,7 @@ function parseEnrichment(raw: string): LlmEnrichment | null {
       takeaways?: unknown;
       extraReasons?: unknown;
     };
-    const summary = typeof parsed.summary === "string" ? parsed.summary.slice(0, 1200) : "";
+    const summary = typeof parsed.summary === "string" ? clipAtSentence(parsed.summary, 1200) : "";
     const clarificationQuestions = asStringList(parsed.clarificationQuestions, 3);
     const takeaways = asStringList(parsed.takeaways ?? parsed.extraReasons, 3);
     if (!summary) {

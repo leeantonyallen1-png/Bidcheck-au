@@ -441,7 +441,7 @@ export default function WaRftComplianceChecklistPage() {
         <section className="guide-section card">
           <h2>What BidCheck AU does, and what it doesn&apos;t</h2>
           <p>
-            BidCheck AU reads the RFT pack you upload, up to 5 PDFs and 25 MB combined, including returnable
+            BidCheck AU reads the RFT pack you upload, up to 12 PDFs and 50 MB combined, including returnable
             schedules and addenda, and returns a Go/No-Go brief: hard blockers, compliance gaps, returnables and
             commercial risks. Uploaded PDFs are processed in memory and not stored.
           </p>

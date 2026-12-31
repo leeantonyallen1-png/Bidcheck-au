@@ -26,12 +26,15 @@ import {
 import { savePendingPack } from "@/lib/pending-pack";
 import { trackEvent } from "@/lib/analytics";
 import {
-  DEFAULT_PROFILE,
+  UNKNOWN_PROFILE,
   type CompanyProfile,
   type InsuranceLevel,
   type PiLevel,
   type TradeType,
+  type TriState,
 } from "@/lib/types";
+import { MAX_PACK_BYTES, MAX_PACK_FILES } from "@/lib/upload-limits";
+import { challengeRanThisSession } from "@/lib/funnel-session";
 
 const TRADES: { id: TradeType; label: string }[] = [
   { id: "civil", label: "Civil" },
@@ -43,6 +46,7 @@ const TRADES: { id: TradeType; label: string }[] = [
 ];
 
 const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
+  { id: "unknown", label: "Unknown" },
   { id: "none", label: "None" },
   { id: "10m", label: "$10M" },
   { id: "20m", label: "$20M" },
@@ -50,14 +54,19 @@ const PL_OPTIONS: { id: InsuranceLevel; label: string }[] = [
 ];
 
 const PI_OPTIONS: { id: PiLevel; label: string }[] = [
+  { id: "unknown", label: "Unknown" },
   { id: "none", label: "None" },
   { id: "2m", label: "$2M" },
   { id: "5m", label: "$5M" },
   { id: "10m", label: "$10M+" },
 ];
 
-const MAX_PACK_FILES = 5;
-const MAX_PACK_BYTES = 25 * 1024 * 1024;
+const TRI_OPTIONS: { id: TriState; label: string }[] = [
+  { id: "unknown", label: "Unknown" },
+  { id: "yes", label: "Yes" },
+  { id: "no", label: "No" },
+];
+
 
 const LOADING_STEPS = [
   "Extracting PDF pages",
@@ -74,7 +83,7 @@ type BillingStatus = {
 export function HomeApp() {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [profile, setProfile] = useState<CompanyProfile>(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState<CompanyProfile>(UNKNOWN_PROFILE);
   const [profileOpen, setProfileOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const [drag, setDrag] = useState(false);
@@ -107,7 +116,7 @@ export function HomeApp() {
   useEffect(() => {
     setRecent(loadRecentReports());
     const local = resolveBrowserProfile(false);
-    setProfile(local.profile);
+    setProfile(local.source === "default" ? UNKNOWN_PROFILE : local.profile);
     setProfileSource(local.source);
     fetch("/api/auth/me")
       .then((response) => response.json())
@@ -116,7 +125,7 @@ export function HomeApp() {
         setSignedIn(Boolean(data.signedIn));
         setAccountProfile(account);
         const resolved = resolveBrowserProfile(Boolean(data.signedIn), account);
-        setProfile(account || resolved.source !== "default" ? resolved.profile : { ...resolved.profile, profileUnknown: Boolean(data.signedIn) });
+        setProfile(account || resolved.source !== "default" ? resolved.profile : UNKNOWN_PROFILE);
         setProfileSource(account ? resolved.source : data.signedIn ? "default" : resolved.source);
       })
       .catch(() => undefined);
@@ -195,11 +204,11 @@ export function HomeApp() {
       if (!next.some((existing) => existing.name === file.name && existing.size === file.size)) next.push(file);
     }
     if (next.length > MAX_PACK_FILES) {
-      setError("Upload up to 5 PDFs in one tender pack.");
+      setError("Upload up to 12 PDFs in one tender pack.");
       return;
     }
     if (next.reduce((sum, file) => sum + file.size, 0) > MAX_PACK_BYTES) {
-      setError("The tender pack must be 25 MB or smaller in total.");
+      setError("The tender pack must be 50 MB or smaller in total.");
       return;
     }
     setFiles(next);
@@ -240,8 +249,8 @@ export function HomeApp() {
   }
 
   async function checkout(plan: "single" | "monthly") {
-    trackEvent("checkout_start", { path: "/", plan });
     trackEvent("checkout_click", { path: "/", plan });
+    if (challengeRanThisSession()) trackEvent("challenge_to_checkout", { path: "/", plan });
     setError(null);
     setNote(null);
     const response = await fetch("/api/checkout", {
@@ -357,7 +366,7 @@ export function HomeApp() {
             <h2>Analyse a tender</h2>
             <p className="muted">First scan: upload the RFT, schedules and addenda together, then check every citation against the PDF and the buyer portal.</p>
             <p className="muted">
-              Up to 5 PDFs, 25 MB combined. PDFs are processed in memory and never stored on our servers. When AI analysis is active, extracted tender text is sent over TLS to Anthropic solely for analysis and is not used for training.
+              Up to 12 PDFs, 50 MB combined. PDFs are processed in memory and never stored on our servers. When AI analysis is active, extracted tender text is sent over TLS to Anthropic solely for analysis and is not used for training.
             </p>
             <label
               className={`dropzone ${drag ? "active" : ""}`}
@@ -449,40 +458,107 @@ export function HomeApp() {
                       </button>
                     ))}
                   </div>
-                  <div className="chip-row">
-                    <Toggle label="WA-based" on={profile.waBased} onClick={() => update("waBased", !profile.waBased)} />
-                    <Toggle
-                      label="Regional WA"
-                      on={profile.regionalWa}
-                      onClick={() => update("regionalWa", !profile.regionalWa)}
+                  <label>
+                    Company name
+                    <input
+                      value={profile.companyName ?? ""}
+                      onChange={(event) => update("companyName", event.target.value)}
                     />
-                    <Toggle label="ISO 9001" on={profile.iso9001} onClick={() => update("iso9001", !profile.iso9001)} />
-                    <Toggle
-                      label="ISO 45001"
-                      on={profile.iso45001}
-                      onClick={() => update("iso45001", !profile.iso45001)}
+                  </label>
+                  <label>
+                    Experience
+                    <input
+                      value={profile.experience ?? ""}
+                      onChange={(event) => update("experience", event.target.value)}
                     />
-                    <Toggle
-                      label="Electrical licence"
-                      on={profile.electricalLicence}
-                      onClick={() => update("electricalLicence", !profile.electricalLicence)}
+                  </label>
+                  <label>
+                    Capacity
+                    <input
+                      value={profile.capacity ?? ""}
+                      onChange={(event) => update("capacity", event.target.value)}
                     />
-                    <Toggle
-                      label="Plumbing licence"
-                      on={profile.plumbingLicence}
-                      onClick={() => update("plumbingLicence", !profile.plumbingLicence)}
+                  </label>
+                  <TriSelect
+                    label="WA-based"
+                    value={profile.waBasedStatus ?? (profile.profileUnknown ? "unknown" : profile.waBased ? "yes" : "no")}
+                    onChange={(value) => {
+                      update("waBasedStatus", value);
+                      update("waBased", value === "yes");
+                    }}
+                  />
+                  <TriSelect
+                    label="ISO 9001"
+                    value={profile.iso9001Status ?? (profile.profileUnknown ? "unknown" : profile.iso9001 ? "yes" : "no")}
+                    onChange={(value) => {
+                      update("iso9001Status", value);
+                      update("iso9001", value === "yes");
+                    }}
+                  />
+                  <TriSelect
+                    label="ISO 14001"
+                    value={profile.iso14001Status ?? "unknown"}
+                    onChange={(value) => {
+                      update("iso14001Status", value);
+                      update("iso14001", value === "yes");
+                    }}
+                  />
+                  <TriSelect
+                    label="ISO 45001"
+                    value={profile.iso45001Status ?? (profile.profileUnknown ? "unknown" : profile.iso45001 ? "yes" : "no")}
+                    onChange={(value) => {
+                      update("iso45001Status", value);
+                      update("iso45001", value === "yes");
+                    }}
+                  />
+                  <TriSelect
+                    label="Electrical licence"
+                    value={profile.electricalLicenceStatus ?? (profile.profileUnknown ? "unknown" : profile.electricalLicence ? "yes" : "no")}
+                    onChange={(value) => {
+                      update("electricalLicenceStatus", value);
+                      update("electricalLicence", value === "yes");
+                    }}
+                  />
+                  <label>
+                    Electrical licence expiry
+                    <input
+                      type="date"
+                      value={profile.electricalLicenceExpiry ?? ""}
+                      onChange={(event) => update("electricalLicenceExpiry", event.target.value)}
                     />
-                    <Toggle
-                      label="Builder registration"
-                      on={profile.builderRegistration}
-                      onClick={() => update("builderRegistration", !profile.builderRegistration)}
+                  </label>
+                  <TriSelect
+                    label="Workers compensation"
+                    value={profile.workersCompStatus ?? (profile.profileUnknown ? "unknown" : profile.workersComp ? "yes" : "no")}
+                    onChange={(value) => {
+                      update("workersCompStatus", value);
+                      update("workersComp", value === "yes");
+                    }}
+                  />
+                  <label>
+                    Workers compensation expiry
+                    <input type="date" value={profile.wcExpiry ?? ""} onChange={(event) => update("wcExpiry", event.target.value)} />
+                  </label>
+                  <TriSelect
+                    label="Mandatory site visit attended"
+                    value={profile.siteVisitStatus ?? "unknown"}
+                    onChange={(value) => {
+                      update("siteVisitStatus", value);
+                      update("siteVisitAttended", value === "yes");
+                    }}
+                  />
+                  <TriSelect
+                    label="Motor vehicle / plant insurance"
+                    value={profile.motorVehiclePlantStatus ?? "unknown"}
+                    onChange={(value) => update("motorVehiclePlantStatus", value)}
+                  />
+                  <label>
+                    Motor vehicle / plant limit
+                    <input
+                      value={profile.motorVehiclePlant ?? ""}
+                      onChange={(event) => update("motorVehiclePlant", event.target.value)}
                     />
-                    <Toggle
-                      label="Workers Comp"
-                      on={profile.workersComp}
-                      onClick={() => update("workersComp", !profile.workersComp)}
-                    />
-                  </div>
+                  </label>
                   <div className="segmented" role="group" aria-label="Public liability cover">
                     <span>Public liability</span>
                     {PL_OPTIONS.map((option) => (
@@ -491,7 +567,10 @@ export function HomeApp() {
                         type="button"
                         className={profile.publicLiability === option.id ? "on" : ""}
                         aria-pressed={profile.publicLiability === option.id}
-                        onClick={() => update("publicLiability", option.id)}
+                        onClick={() => {
+                          update("publicLiability", option.id);
+                          update("profileUnknown", option.id === "unknown");
+                        }}
                       >
                         {option.label}
                       </button>
@@ -511,6 +590,14 @@ export function HomeApp() {
                       </button>
                     ))}
                   </div>
+                  <label>
+                    Public liability expiry
+                    <input type="date" value={profile.plExpiry ?? ""} onChange={(event) => update("plExpiry", event.target.value)} />
+                  </label>
+                  <label>
+                    Professional indemnity expiry
+                    <input type="date" value={profile.piExpiry ?? ""} onChange={(event) => update("piExpiry", event.target.value)} />
+                  </label>
                 </div>
               ) : null}
             </div>
@@ -689,11 +776,26 @@ export function HomeApp() {
   );
 }
 
-function Toggle({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+function TriSelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: TriState;
+  onChange: (value: TriState) => void;
+}) {
   return (
-    <button type="button" className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={onClick}>
+    <label>
       {label}
-    </button>
+      <select value={value} onChange={(event) => onChange(event.target.value as TriState)}>
+        {TRI_OPTIONS.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -701,12 +803,16 @@ function profileSummary(profile: CompanyProfile): string {
   const trade = TRADES.find((item) => item.id === profile.tradeType)?.label ?? "Trade";
   const location = profile.waBased ? "WA" : "Not WA";
   const pl =
-    profile.publicLiability === "none"
+    profile.publicLiability === "unknown"
+      ? "PL unknown"
+      : profile.publicLiability === "none"
       ? "No PL"
       : `${profile.publicLiability === "50m" ? "$50M" : profile.publicLiability === "20m" ? "$20M" : "$10M"} PL`;
-  const wc = profile.workersComp ? "Workers Comp" : "No Workers Comp";
+  const wc = profile.workersCompStatus === "unknown" || profile.profileUnknown ? "WC unknown" : profile.workersComp ? "Workers Comp" : "No Workers Comp";
   const pi =
-    profile.professionalIndemnity === "none"
+    profile.professionalIndemnity === "unknown"
+      ? "PI unknown"
+      : profile.professionalIndemnity === "none"
       ? "No PI"
       : `${profile.professionalIndemnity === "10m" ? "$10M+" : profile.professionalIndemnity === "5m" ? "$5M" : "$2M"} PI`;
   return `${trade} · ${location} · ${pl} · ${pi} · ${wc}`;

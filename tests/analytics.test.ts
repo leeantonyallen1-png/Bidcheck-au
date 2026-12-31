@@ -19,7 +19,8 @@ describe("Cookieless analytics validation", () => {
 
   it("rejects unknown events, unsafe paths, and crawler user agents", () => {
     assert.equal(parseTrackPayload({ eventType: "pricing_view", path: "/" })?.eventType, "pricing_view");
-    assert.equal(parseTrackPayload({ eventType: "checkout_start", path: "/", plan: "monthly" })?.plan, "monthly");
+    assert.equal(parseTrackPayload({ eventType: "checkout_start", path: "/", plan: "monthly" }), null);
+    assert.equal(parseTrackPayload({ eventType: "paid", path: "/server", plan: "single" }), null);
     assert.equal(parseTrackPayload({ eventType: "email_open", path: "/" }), null);
     assert.equal(parseTrackPayload({ eventType: "pageview", path: "https://evil.example" }), null);
     assert.equal(parseTrackPayload({ eventType: "pageview", path: `/${"a".repeat(220)}` }), null);

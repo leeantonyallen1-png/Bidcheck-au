@@ -52,7 +52,7 @@ export async function loadMetrics() {
     challengeToCheckout: counts.challenge_to_checkout ?? 0,
     checkoutStarts: counts.checkout_start ?? 0,
     stripeEventsStored,
-    paidEvents: stripeEventsStored ? Number(revenue?.rows[0]?.cents ?? 0) : null,
+    storedStripeRevenueCents: stripeEventsStored ? Number(revenue?.rows[0]?.cents ?? 0) : null,
     paidConversionSignals: (counts.checkout_start ?? 0) + (counts.checkout_click ?? 0),
     accountsWithSavedTenders: Number(repeat?.rows[0]?.accounts ?? 0),
     savedTenders: Number(repeat?.rows[0]?.tenders ?? 0),
@@ -63,6 +63,10 @@ export async function loadMetrics() {
     outputTokens: Number(usage?.rows[0]?.output_tokens ?? 0),
     estimatedCostUsd: Number(usage?.rows[0]?.cost ?? 0),
     supportContacts: Number(supportRows?.rows[0]?.count ?? 0) + (counts.support_contact ?? 0),
+    paidEvents: counts.paid ?? 0,
+    refundedEvents: counts.refunded ?? 0,
+    cancelledSubscriptionEvents: counts.subscription_cancelled ?? 0,
+    paidScans: counts.paid_scan ?? 0,
     eventCounts: counts,
   };
 }

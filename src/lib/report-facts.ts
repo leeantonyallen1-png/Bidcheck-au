@@ -58,7 +58,9 @@ export function summaryCounts(report: {
   returnableScheduleCount: number;
 } {
   return {
-    preAwardGapCount: report.compliance.filter((item) => item.findingClass === "pre_award" && item.status !== "pass").length,
+    preAwardGapCount: report.compliance.filter(
+      (item) => item.findingClass === "pre_award" && item.status !== "pass",
+    ).length,
     hardBlockerCount: report.hardBlockers.length,
     openMandatoryCheckCount: report.compliance.filter(
       (item) =>
@@ -117,8 +119,12 @@ export function contractForm(report: AnalysisReport): string {
   return report.preview ? "Unlock full brief" : "Not extracted";
 }
 
+export function shownCompliance(report: AnalysisReport): AnalysisReport["compliance"] {
+  return report.compliance.filter((item) => item.findingClass !== "missing_information");
+}
+
 export function complianceTally(report: AnalysisReport): { pass: number; check: number; missing: number } {
-  return report.compliance.reduce(
+  return shownCompliance(report).reduce(
     (tally, item) => {
       tally[item.status] += 1;
       return tally;
@@ -157,7 +163,7 @@ export function bidDecisionBrief(report: AnalysisReport): BidDecisionBrief {
   const counts = summaryCounts(report);
   const hardBlockers = report.hardBlockers ?? [];
   const highFlags = report.preview ? (report.highRedFlagCount ?? counts.highRedFlagCount) : highRedFlagCount(report);
-  const openChecks = report.compliance.filter((item) => item.status === "check" || item.status === "missing");
+  const openChecks = shownCompliance(report).filter((item) => item.status === "check" || item.status === "missing");
   const openMandatoryChecks = report.preview
     ? (report.openMandatoryCheckCount ?? counts.openMandatoryCheckCount)
     : counts.openMandatoryCheckCount;

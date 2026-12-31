@@ -23,9 +23,15 @@ export function buildReport(options: {
   llmSummary?: string;
   briefing?: AnalysisReport["briefing"];
   missingDocuments?: MissingDocumentWarning | null;
+  unreadDocuments?: string[];
+  pagesNotAnalysed?: number;
+  unreadPages?: string[];
 }): AnalysisReport {
   const { parsed, profile } = options;
-  const compliance = withMissingInformation(buildCompliance(parsed, profile), options.missingDocuments ?? null);
+  const compliance = withMissingInformation(
+    withObligations(buildCompliance(parsed, profile), parsed.obligations ?? []),
+    options.missingDocuments ?? null,
+  );
   const scored = scoreTender(parsed, profile, compliance, options.missingDocuments ?? null);
 
   return {
@@ -66,6 +72,10 @@ export function buildReport(options: {
     timezoneLabel: parsed.timezoneLabel,
     missingDocuments: options.missingDocuments ?? null,
     incompletePack: Boolean(options.missingDocuments),
+    unreadDocuments: options.unreadDocuments ?? [],
+    pagesNotAnalysed: options.pagesNotAnalysed ?? 0,
+    unreadPages: options.unreadPages ?? [],
+    evaluationCriteria: parsed.evaluationCriteria ?? [],
     disclaimer:
       "BidCheck AU is a decision aid for estimators. It does not replace a full commercial and legal review of the RFT, addenda, or Conditions of Contract. Always verify every extracted date, insurance threshold and returnable against the original PDF before lodging.",
   };
@@ -108,15 +118,17 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     let detail = needed
       ? `RFT asks for Public Liability of $${needed} million. Attach a current certificate of currency showing at least that limit.`
       : "Public Liability is mentioned but no dollar limit was extracted. Check the insurance clause and attach a certificate of currency.";
-    let findingClass = req.publicLiabilityStage;
-    if (profile.profileUnknown) {
+    let findingClass: FindingClass = /not required|not mandatory|encouraged|desirable/i.test(req.publicLiabilityCitation?.excerpt ?? "")
+      ? "desirable"
+      : req.publicLiabilityStage;
+    if (profile.profileUnknown || profile.publicLiability === "unknown") {
       status = "check";
       detail = "Your profile does not say whether Public Liability is held. Unknown cover is not treated as met.";
     } else if (needed != null) {
       if (held >= needed) {
         status = "pass";
         detail = `PASS (self-reported): Profile meets $${needed}M — confirm current Certificate of Currency.`;
-      } else if (held === 0) {
+      } else if (held === 0 && findingClass !== "desirable") {
         status = "missing";
         findingClass = "hard_blocker";
         detail = req.publicLiabilityStage === "pre_award"
@@ -159,9 +171,11 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "wc",
         requirement: `Workers Compensation (WA if working in WA)${limit}`,
         category: "Insurance",
-        findingClass: profile.workersComp ? req.workersCompStage : "hard_blocker",
-        status: profile.profileUnknown ? "check" : profile.workersComp ? "check" : "missing",
-        detail: profile.workersComp
+        findingClass: fieldUnknown(profile, profile.workersCompStatus) || profile.workersComp ? req.workersCompStage : "hard_blocker",
+        status: fieldUnknown(profile, profile.workersCompStatus) ? "check" : profile.workersComp ? "check" : "missing",
+        detail: fieldUnknown(profile, profile.workersCompStatus)
+          ? "Your profile does not say whether Workers Compensation is held. Unknown cover is not treated as met."
+          : profile.workersComp
           ? `Workers Compensation is marked as held on your profile (self-reported). Attach a current certificate of currency covering every worker on the Works.${
               req.workersCompMillions ? ` Confirm the policy limit meets $${req.workersCompMillions} million.` : ""
             }${actNote}`
@@ -184,7 +198,10 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
     let status: ComplianceStatus = "check";
     let detail =
       "Professional Indemnity is mentioned but no dollar limit was extracted. Confirm whether design responsibility applies and attach a certificate of currency if PI is required.";
-    if (needed != null) {
+    if (profile.profileUnknown || profile.professionalIndemnity === "unknown") {
+      status = "check";
+      detail = "Your profile does not say whether Professional Indemnity is held. Unknown cover is not treated as met.";
+    } else if (needed != null) {
       if (held >= needed) {
         status = "pass";
         detail = `PASS (self-reported): Profile meets $${needed}M PI — confirm current Certificate of Currency.`;
@@ -274,7 +291,7 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         id: "elec",
         requirement: "Electrical Contractor licence (WA Building and Energy)",
         category: "Licence",
-        findingClass: covered || req.licenceStage === "pre_award" ? "pre_award" : "hard_blocker",
+        findingClass: covered || req.licenceStage === "pre_award" || /may be supplied|if held|encouraged|not mandatory|not required/i.test(req.electricalCitation?.excerpt ?? "") ? "pre_award" : "hard_blocker",
         status: "check",
         detail: covered
           ? "Electrical licence is marked on your profile. Attach a copy of the current Electrical Contractor licence, or the nominated subcontractor licence, with Schedule D."
@@ -338,8 +355,10 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: "ISO 9001 quality system",
         category: "Systems",
         findingClass: req.iso9001Required ? "hard_blocker" : "desirable",
-        status: profile.iso9001 ? "check" : req.iso9001Required ? "missing" : "check",
-        detail: profile.iso9001
+        status: fieldUnknown(profile, profile.iso9001Status) ? "check" : profile.iso9001 ? "check" : req.iso9001Required ? "missing" : "check",
+        detail: fieldUnknown(profile, profile.iso9001Status)
+          ? "Your profile does not say whether ISO 9001 is held. Unknown is not treated as met or as none."
+          : profile.iso9001
           ? "ISO 9001 is marked on your profile. Attach the current ISO 9001 certificate."
           : req.iso9001Required
             ? "ISO 9001 appears mandatory and is not marked on your profile. Attach certification or treat this as a conformance gap."
@@ -356,13 +375,69 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
         requirement: "ISO 45001 / WHS management system",
         category: "Systems",
         findingClass: req.iso45001Required ? "hard_blocker" : "desirable",
-        status: profile.iso45001 ? "check" : req.iso45001Required ? "missing" : "check",
-        detail: profile.iso45001
+        status: fieldUnknown(profile, profile.iso45001Status) ? "check" : profile.iso45001 ? "check" : req.iso45001Required ? "missing" : "check",
+        detail: fieldUnknown(profile, profile.iso45001Status)
+          ? "Your profile does not say whether ISO 45001 is held. Unknown is not treated as met or as none."
+          : profile.iso45001
           ? "ISO 45001 is marked on your profile. Attach the current ISO 45001 certificate and WHS system summary."
           : req.iso45001Required
             ? "ISO 45001 is mandatory and is not marked on your profile. Attach the current certificate or treat this as a conformance gap."
             : "A WHS system is expected. ISO 45001 is desirable on this RFT unless the clause makes it mandatory. Attach the WHS management system evidence requested in the schedules.",
         citation: req.iso45001Citation,
+      }),
+    );
+  }
+
+  if (req.iso14001) {
+    items.push(
+      item({
+        id: "iso14001",
+        requirement: "ISO 14001 environmental system",
+        category: "Systems",
+        findingClass: req.iso14001Required ? "hard_blocker" : "desirable",
+        status: fieldUnknown(profile, profile.iso14001Status) ? "check" : profile.iso14001 ? "check" : req.iso14001Required ? "missing" : "check",
+        detail: fieldUnknown(profile, profile.iso14001Status)
+          ? "Your profile does not say whether ISO 14001 is held. Unknown is not treated as met or as none."
+          : profile.iso14001
+            ? "ISO 14001 is marked on your profile. Attach the current certificate."
+            : req.iso14001Required
+              ? "ISO 14001 appears mandatory and is not marked on your profile."
+              : "ISO 14001 is desirable on this RFT unless the clause makes it mandatory.",
+        citation: req.iso14001Citation,
+      }),
+    );
+  }
+
+  if (req.motorVehiclePlant) {
+    items.push(
+      item({
+        id: "motor",
+        requirement: req.motorVehiclePlantMillions
+          ? `Motor vehicle / mobile plant third party $${req.motorVehiclePlantMillions} million`
+          : "Motor vehicle / mobile plant insurance",
+        category: "Insurance",
+        findingClass: "pre_award",
+        status: "check",
+        detail: fieldUnknown(profile, profile.motorVehiclePlantStatus)
+          ? "Your profile does not say whether motor vehicle or mobile plant cover is held. Unknown is not treated as met."
+          : profile.motorVehiclePlant
+            ? `Motor vehicle / plant cover is noted on the profile (${profile.motorVehiclePlant}). Attach a current certificate of currency.`
+            : "The RFT asks for motor vehicle or mobile plant third-party cover. Confirm the limit and attach a certificate of currency.",
+        citation: req.motorVehiclePlantCitation,
+      }),
+    );
+  }
+
+  if (req.contractWorks && !req.contractWorksByHeadContractor) {
+    items.push(
+      item({
+        id: "contract-works",
+        requirement: "Contract works insurance",
+        category: "Insurance",
+        findingClass: "pre_award",
+        status: "check",
+        detail: "Contract works insurance is called up as the tenderer's obligation. Confirm who maintains the policy and attach evidence before award.",
+        citation: req.contractWorksCitation,
       }),
     );
   }
@@ -461,6 +536,26 @@ function buildCompliance(parsed: ParsedTender, profile: CompanyProfile): Complia
   return items;
 }
 
+function withObligations(items: ComplianceItem[], obligations: ParsedTender["obligations"]): ComplianceItem[] {
+  const next = [...items];
+  for (const obligation of obligations ?? []) {
+    if (next.some((item) => item.requirement.toLowerCase() === obligation.requirement.toLowerCase())) continue;
+    if (next.some((item) => obligation.detail.toLowerCase().includes(item.requirement.toLowerCase()) && item.citation?.excerpt === obligation.citation.excerpt)) {
+      continue;
+    }
+    next.push({
+      id: `ob-${obligation.id}`,
+      requirement: obligation.requirement,
+      category: obligation.findingClass === "pre_award" ? "Pre-award" : "Submission",
+      findingClass: obligation.findingClass,
+      status: "check",
+      detail: obligation.detail,
+      citation: obligation.citation,
+    });
+  }
+  return next;
+}
+
 export function withMissingInformation(items: ComplianceItem[], missing: MissingDocumentWarning | null): ComplianceItem[] {
   if (!missing) return items;
   return [
@@ -468,10 +563,10 @@ export function withMissingInformation(items: ComplianceItem[], missing: Missing
       id: "missing-docs",
       requirement: "Missing information",
       category: "Missing Information",
-      findingClass: "pre_award",
+      findingClass: "missing_information",
       status: "check",
       detail: `${missing.title}. ${missing.references.join(", ")} ${missing.references.length === 1 ? "was" : "were"} referenced but not supplied. This is not a pass.`,
-      citation: null,
+      citation: missing.citation ?? null,
     },
     ...items,
   ];
@@ -522,7 +617,7 @@ function scoreTender(
   if (briefing) {
     const briefingDate = parseAuDate(briefing.value);
     if (briefingDate && briefingDate.getTime() < Date.now() - 86_400_000) {
-      if (profile.siteVisitAttended) {
+      if (profile.siteVisitStatus === "yes" || profile.siteVisitAttended) {
         reasons.push("The mandatory site visit date has passed. The profile records attendance — keep the sign-in evidence and verify it against the principal's register.");
       } else {
         score -= 28;
@@ -542,7 +637,7 @@ function scoreTender(
       blockers.push(message);
       if (row.findingClass === "hard_blocker") hardBlockers.push(message);
     } else if (row.status === "check") {
-      score -= 2;
+      if (!row.id.startsWith("ob-")) score -= 2;
     } else {
       score += 1;
     }
@@ -629,7 +724,7 @@ function scoreTender(
   return {
     score,
     verdict,
-    reasons: unique(reasons).slice(0, 8),
+    reasons: dedupeReasons(reasons).slice(0, 8),
     blockers: unique(blockers).slice(0, 8),
     hardBlockers: unique(hardBlockers),
     hardBlockerOverride,
@@ -644,6 +739,16 @@ function defaultSummary(parsed: ParsedTender, verdict: Verdict, score: number, b
 
 function unique(values: string[]): string[] {
   return [...new Set(values)];
+}
+
+function dedupeReasons(values: string[]): string[] {
+  const kept: string[] = [];
+  for (const value of unique(values)) {
+    const contained = kept.some((existing) => existing.includes(value) || (value.length > 48 && value.includes(existing)));
+    if (contained) continue;
+    kept.push(value);
+  }
+  return kept;
 }
 
 function shortClose(value: string): string {
@@ -663,4 +768,10 @@ export function profilePiMillions(level: PiLevel): number {
   if (level === "5m") return 5;
   if (level === "2m") return 2;
   return 0;
+}
+
+function fieldUnknown(profile: CompanyProfile, status: CompanyProfile["workersCompStatus"], fallbackUnknown = false): boolean {
+  if (profile.profileUnknown) return true;
+  if (status === "unknown") return true;
+  return fallbackUnknown;
 }

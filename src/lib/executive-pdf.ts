@@ -36,7 +36,7 @@ export async function downloadExecutivePdf(
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${safeName(report.reference ?? "bidcheck")}-executive-brief.pdf`;
+  link.download = `${safeName(report.reference ?? report.tenderTitle ?? "tender")}-executive-brief.pdf`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -159,6 +159,13 @@ export async function buildExecutivePdf(
           item.citation?.excerpt ? ` — ${item.citation.excerpt}` : ""
         }`,
       );
+    });
+
+    writer.section("Evaluation criteria");
+    if (!(report.evaluationCriteria ?? []).length) writer.paragraph("No evaluation weightings were extracted.");
+    (report.evaluationCriteria ?? []).forEach((item) => {
+      writer.paragraph(`${item.criterion}: ${item.weighting}${item.supersededBy ? ` · updated by ${item.supersededBy}` : ""}`);
+      writer.muted(`${formatCitation(item.citation, multiFile)} — ${item.citation.excerpt}`);
     });
 
     writer.section("Commercial red flags");
