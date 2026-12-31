@@ -1,6 +1,7 @@
 import { questionsClosed } from "./current-actions";
 import { isoDateFromValue } from "./normalised-date";
 import { startsWithImperative } from "./imperatives";
+import { documentsMatch, dueFromEvidence, quoteSupportsRequirement } from "./register-final";
 import { sanitiseText } from "./text-hygiene";
 import type { AnalysisReport, Citation, ComplianceItem, RedFlag, ScheduleItem } from "./types";
 
@@ -69,7 +70,7 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
 
   for (const schedule of report.schedules) {
     if (used.has(schedule.id)) continue;
-    if (rows.some((row) => sameRequirement(row.requirement, schedule.name))) continue;
+    if (rows.some((row) => sameRequirement(row.requirement, schedule.name) || documentsMatch(row.requirement, schedule.name))) continue;
     rows.push(scheduleRow(report, schedule));
   }
 
@@ -125,7 +126,8 @@ export function buildActionRegister(report: AnalysisReport): ActionRegisterRow[]
   }
 
   return mergeDuplicateRows(rows)
-    .filter((row) => row.evidenceQuote && !/^No verbatim quote extracted/i.test(row.evidenceQuote) && row.page)
+    .map((row) => finaliseRow(report, row))
+    .filter((row) => row.evidenceQuote && !/^No verbatim quote extracted/i.test(row.evidenceQuote) && row.page && quoteSupportsRequirement(row.requirement, `${row.evidenceQuote} ${row.finding}`))
     .sort(compareRows);
 }
 
@@ -541,20 +543,24 @@ function fieldsFor(fields: ComplianceItem[], requirement: string, scheduleName?:
   const haystack = `${requirement} ${scheduleName ?? ""}`.toLowerCase();
   return fields.filter((field) => {
     const form = field.citation?.clause?.toLowerCase() ?? "";
-    return Boolean(form) && (haystack.includes(form) || form.includes("form of tender") && /form of tender|tender form/i.test(haystack));
+    const fieldText = `${field.requirement} ${field.citation?.excerpt ?? ""}`.toLowerCase();
+    return (Boolean(form) && (haystack.includes(form) || form.includes("form of tender") && /form of tender|tender form/i.test(haystack)))
+      || (/form of tender|tender form/i.test(haystack) && /form of tender|tender form/i.test(fieldText));
   });
 }
 
 function mergeDuplicateRows(rows: ActionRegisterRow[]): ActionRegisterRow[] {
   const kept: ActionRegisterRow[] = [];
   for (const row of rows) {
-    const existing = kept.find((item) => sameRequirement(item.requirement, row.requirement));
+    const existing = kept.find((item) => sameRequirement(item.requirement, row.requirement) || documentsMatch(item.requirement, row.requirement));
     if (!existing) {
       kept.push(row);
       continue;
     }
     existing.sources = joinSources(existing.sources, row.sources);
-    if (!existing.page && row.page) {
+    const existingScore = matchScore(existing.requirement, existing.evidenceQuote);
+    const nextScore = matchScore(row.requirement, row.evidenceQuote);
+    if (nextScore > existingScore && quoteSupportsRequirement(existing.requirement, row.evidenceQuote)) {
       existing.page = row.page;
       existing.document = row.document;
       existing.clause = row.clause;
@@ -588,6 +594,27 @@ function documentKey(value: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function finaliseRow(report: AnalysisReport, row: ActionRegisterRow): ActionRegisterRow {
+  const evidence = `${row.requirement} ${row.finding} ${row.evidenceQuote}`;
+  let status = row.status;
+  if (/\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes)\b/i.test(evidence)) {
+    status = /^N\/A|rules this condition out/i.test(row.finding) ? "n/a" : "conditional";
+  }
+  const trigger = evidence.match(/\b(?:if applicable|where applicable|where subcontracting|if subcontracting|if imported fill|if the tenderer proposes[^.]{0,40})/i)?.[0];
+  const action = status === "conditional" && trigger
+    ? `Conditional: required if ${trigger}.`
+    : status === "n/a"
+      ? `N/A: the profile rules out ${trigger ?? "this condition"}.`
+      : row.action;
+  const cutoff = /portal|encrypt|registration|questions|briefing|site visit|geotech|not attached|missing/i.test(evidence);
+  const due = cutoff ? dueFromEvidence(report, evidence, row.due) : row.due;
+  return { ...row, status, action, due, finding: status === "conditional" && trigger && !/conditional: required if/i.test(row.finding) ? `${row.finding} Conditional: required if ${trigger}.` : row.finding };
+}
+
+function matchScore(requirement: string, quote: string): number {
+  return quoteSupportsRequirement(requirement, quote) ? 2 : 0;
 }
 
 function sameRequirement(left: string, right: string): boolean {
